@@ -1,1 +1,372 @@
-{"code":[{"chapter":"指针与引用","description":"写一个 swap 函数，交换两个 int 变量的值，要求用引用传参。","explanation":"引用传参直接操作原变量；值传参只改副本，交换无效。","id":"code-cpp-1","learnedAt":"2026-12-13","solution":"void swap(int& a, int& b) {\n    int t = a;\n    a = b;\n    b = t;\n}","starter":"#include <iostream>\nusing namespace std;\n\n// TODO: 写 swap 函数\n\nint main() {\n    int a = 3, b = 5;\n    swap(a, b);\n    cout << a << \" \" << b; // 期望输出 5 3\n}","subject":"C++","title":"（示例）用引用交换两个数"}],"knowledge":[{"chapter":"指针与引用","example":"void swap(int& a, int& b) { int t = a; a = b; b = t; }","id":"cpp-pointer-ref","learnedAt":"2026-12-13","pitfalls":["野指针：指向已释放内存的指针，使用前置 nullptr","返回局部变量的引用/指针：函数结束即失效"],"points":["指针：int* p = &x; *p 是 x 的值，p 是 x 的地址","引用：int& r = x; r 就是 x 本身，定义时必须初始化","函数参数用 const 引用：避免拷贝，又保证不被修改","空指针用 nullptr，不要用 NULL / 0"],"subject":"C++","summary":"指针存地址、可为空、可改指向；引用是别名、必须初始化、不能改绑。","tags":["指针","引用"],"title":"指针与引用（示例）"},{"chapter":"多表查询","example":"SELECT u.name FROM users u LEFT JOIN orders o ON o.user_id = u.id WHERE o.id IS NULL;","id":"mysql-join","learnedAt":"2026-12-12","pitfalls":["忘记 ON 条件会产生笛卡尔积","LEFT JOIN 后在 WHERE 里过滤右表字段，会退化成 INNER JOIN"],"points":["INNER JOIN ... ON 条件：两边都匹配才出现","LEFT JOIN：左表全保留，常用于查「没有订单的用户」","查无匹配：LEFT JOIN 后 WHERE 右表.主键 IS NULL","连接条件写在 ON，过滤条件写在 WHERE"],"subject":"MySQL","summary":"INNER JOIN 只留匹配行；LEFT JOIN 保留左表全部行，右表无匹配填 NULL。","tags":["查询","JOIN"],"title":"多表连接 JOIN（示例）"},{"chapter":"线性表","example":"s->next = p->next; p->next = s; // 在 p 后插入 s","id":"ds-linked-list","learnedAt":"2026-12-11","pitfalls":["插入时先改前驱的 next 会丢失后继结点地址，顺序不能反"],"points":["头插法：新结点 next 指向原头结点，再更新头指针","删除结点：先保存待删结点，再让前驱 next 跳过它，最后 free","带头结点的链表可统一空表与非空表的处理"],"subject":"数据结构","summary":"链表插入删除只改指针指向，O(1)（已知位置时）；查找要遍历，O(n)。","tags":["链表"],"title":"链表插入与删除（示例）"}],"quizzes":[{"answer":1,"chapter":"指针与引用","explanation":"引用是变量的别名，定义时必须初始化，之后不能改绑，也没有空引用。","id":"q-cpp-1","learnedAt":"2026-12-13","options":["引用可以为空","引用定义时必须初始化","引用可以重新绑定到另一个变量","引用本身占用独立的内存存地址"],"question":"（示例）下列关于引用的说法，正确的是？","subject":"C++","type":"选择题"},{"answer":"INNER JOIN 只返回两表连接条件匹配的行；LEFT JOIN 返回左表全部行，右表无匹配时对应列填 NULL。","chapter":"多表查询","explanation":"考试答法：一句话定义 + 各举一个使用场景。","id":"q-mysql-1","learnedAt":"2026-12-12","options":[],"question":"（示例）简述 INNER JOIN 与 LEFT JOIN 的区别。","subject":"MySQL","type":"简答题"},{"answer":1,"chapter":"线性表","explanation":"必须先让 s 接住 p 原来的后继，再改 p 的 next，否则后继地址丢失。","id":"q-ds-1","learnedAt":"2026-12-11","options":["p->next = s; s->next = p->next;","s->next = p->next; p->next = s;","s->next = p; p->next = s;","p = s; s->next = p->next;"],"question":"（示例）在单链表中，已知结点 p，在其后插入新结点 s，正确顺序是？","subject":"数据结构","type":"选择题"}],"version":1}
+{
+  "version": 2,
+  "knowledge": [
+    {
+      "id": "qt-project-structure",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-11",
+      "title": "主从导航结构与三文件一套",
+      "tags": [],
+      "summary": "主窗体 EmpManagerSystemWidget 左侧按钮组导航，右侧 QStackedWidget 切换子页面；每个窗口类由 .h 声明、.cpp 实现、.ui 界面三件套组成。",
+      "points": [
+        "子页面：SysResetWidget（重置系统）、DeptWidget（部门）、AreaWidget（区域）、EmpWidget（员工）",
+        "ui_xxx.h 由 Designer 的 .ui 文件经 uic 生成，不要手动改",
+        ".pro 文件的 SOURCES/HEADERS/FORMS 必须登记每个模块，漏登记会链接报错",
+        ".pro.user 是本机 Qt Creator 配置，不进仓库、不发给别人"
+      ],
+      "pitfalls": [
+        "新建窗口类后忘记在 .pro 里登记，编译能过但链接失败"
+      ],
+      "example": "SOURCES += deptwidget.cpp empwidget.cpp\nHEADERS += deptwidget.h empwidget.h\nFORMS   += deptwidget.ui empwidget.ui"
+    },
+    {
+      "id": "qt-meta-object",
+      "subject": "Qt",
+      "chapter": "元对象系统",
+      "learnedAt": "2026-12-11",
+      "title": "Q_OBJECT 宏与 moc",
+      "tags": [],
+      "summary": "类里写 Q_OBJECT 宏，moc 工具生成元对象代码，信号槽、sender() 等机制才能工作。",
+      "points": [
+        "信号本质是成员函数，emit 只是空宏，手动调用信号也能触发槽",
+        "sender() 在槽函数里取得触发信号的对象，返回 QObject*，需要转换类型",
+        "普通成员函数就能当槽函数，不必写在 private slots: 区（新式 connect 下）"
+      ],
+      "pitfalls": [
+        "加了 Q_OBJECT 却没重新运行 qmake，moc 没处理新类，会报 vtable 相关链接错误",
+        "sender() 返回 QObject*，用 reinterpret_cast 强转没有类型检查，推荐 qobject_cast"
+      ],
+      "example": "QPushButton *btn = qobject_cast<QPushButton*>(sender());"
+    },
+    {
+      "id": "qt-ui-separation",
+      "subject": "Qt",
+      "chapter": "UI 与代码分离",
+      "learnedAt": "2026-12-11",
+      "title": "ui 三件套：new、setupUi、delete",
+      "tags": [],
+      "summary": "Ui 类前置声明在头文件，构造时 new 并 setupUi(this) 装界面，析构时 delete ui。",
+      "points": [
+        "namespace Ui 前置声明 + QT_BEGIN_NAMESPACE 包裹，避免头文件互相包含",
+        "ui_xxx.h 只在 .cpp 里 include，降低编译依赖，改界面不用重编所有文件",
+        "靠 objectName 访问控件，如 ui->btnExit、ui->rightMainStackWidget"
+      ],
+      "pitfalls": [
+        "在头文件里 include ui_xxx.h 会拖慢编译并可能循环包含",
+        "setupUi 之前访问 ui->控件会崩溃，connect 必须写在 setupUi 之后"
+      ],
+      "example": "ui = new Ui::DeptWidget;\nui->setupUi(this);\n// 析构：delete ui;"
+    },
+    {
+      "id": "qt-class-design",
+      "subject": "Qt",
+      "chapter": "类设计基础",
+      "learnedAt": "2026-12-11",
+      "title": "窗口类的标准写法",
+      "tags": [],
+      "summary": "窗口类统一继承 QWidget，构造带 parent 参数并传给基类，explicit 防隐式转换，头文件加卫士。",
+      "points": [
+        "构造函数 QWidget *parent = nullptr，初始化列表里 QWidget(parent) 接入对象树",
+        "explicit 防止单参构造被当作隐式类型转换",
+        "头文件卫士 #ifndef/#define/#endif 防重复包含"
+      ],
+      "pitfalls": [
+        "忘记把 parent 传给基类，对象树断裂，可能内存泄漏或提前销毁"
+      ],
+      "example": "explicit DeptWidget(QWidget *parent = nullptr);"
+    },
+    {
+      "id": "qt-signals-slots",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-11",
+      "title": "connect 新式语法",
+      "tags": [],
+      "summary": "connect(发送者, &类::信号, 接收者, &类::槽)，编译期检查签名，优于旧式 SIGNAL/SLOT 字符串。",
+      "points": [
+        "一对一：btnExit 的 clicked 连到 closeWidget",
+        "Lambda 也能作槽，用 [this] 捕获当前对象",
+        "接收者析构后连接自动断开，不会调用到已销毁对象"
+      ],
+      "pitfalls": [
+        "旧式 SIGNAL/SLOT 写错只在运行时警告，新式语法编译期就报错",
+        "同一个信号重复 connect 会导致槽被调用多次"
+      ],
+      "example": "connect(ui->btnExit, &QPushButton::clicked, this, &EmpManagerSystemWidget::closeWidget);"
+    },
+    {
+      "id": "qt-multi-to-one",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-11",
+      "title": "多对一：共用槽函数靠 sender 分流",
+      "tags": [],
+      "summary": "四个导航按钮共用 openRightWidget，槽里用 sender() 判断是哪个按钮，再 switch 分发。",
+      "points": [
+        "btnToIndex 把按钮映射到编号 1~4，switch 按编号创建对应页面",
+        "好处：导航逻辑集中一处，加新页面只加一个 case 和一条映射"
+      ],
+      "pitfalls": [
+        "QMap 的 [] 在键不存在时插入默认值 0，新按钮忘登记会静默无反应，推荐 value(key,-1)",
+        "sender() 只在槽被信号触发时有效，直接调用槽函数时 sender() 为 nullptr"
+      ],
+      "example": "auto *btn = qobject_cast<QPushButton*>(sender());\nswitch (btnToIndex.value(btn, -1)) { /* ... */ }"
+    },
+    {
+      "id": "qt-stacked-widget",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-11",
+      "title": "QStackedWidget 页面切换",
+      "tags": [],
+      "summary": "addWidget 把页面加入栈，setCurrentWidget 切换显示，栈统一管理各页的显示隐藏。",
+      "points": [
+        "页面只需创建一次并入栈，之后只切换",
+        "addWidget 会把控件的父对象改为栈本身（reparent）",
+        "不需要手动 show()/hide() 每个页面"
+      ],
+      "pitfalls": [
+        "只 new 页面再 show() 而不 addWidget，页面不受栈布局管理且会重复叠加",
+        "Designer 里预置的空白 page 会留在栈里，注意清理"
+      ],
+      "example": "stack->addWidget(page);\nstack->setCurrentWidget(page);"
+    },
+    {
+      "id": "qt-textedit-log",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-11",
+      "title": "QTextEdit 显示日志",
+      "tags": [],
+      "summary": "QTextEdit 用 append 追加日志、clear 清空，支持 HTML 可做彩色提示。",
+      "points": [
+        "append 自动换行并滚动到末尾，适合运行日志",
+        "用 HTML 标签如 <font color=red> 区分成功/失败信息"
+      ],
+      "pitfalls": [
+        "频繁 append 大量日志会卡顿，批量输出时考虑先拼字符串"
+      ],
+      "example": "ui->textEdit->append(\"<font color=green>执行成功</font>\");"
+    },
+    {
+      "id": "qt-qmap",
+      "subject": "Qt",
+      "chapter": "容器与字符串",
+      "learnedAt": "2026-12-11",
+      "title": "QMap 映射与懒加载判空",
+      "tags": [],
+      "summary": "QMap<QPushButton*, QWidget*> 存按钮到页面的映射，指针先置 nullptr 表示未创建，首次点击才 new。",
+      "points": [
+        "QMap<QPushButton*, int> 存按钮到编号，供 switch 分发",
+        "用 == nullptr 判断页面是否已创建，实现懒加载",
+        "QString 用 length()==0 或 isEmpty() 判空，+ 直接拼接；QDir::homePath() 取主目录"
+      ],
+      "pitfalls": [
+        "QMap::operator[] 查不存在的键会插入默认值，纯查询应用 value() 或 contains()"
+      ],
+      "example": "if (btnToWidgets[btn] == nullptr) { /* 首次创建 */ }"
+    },
+    {
+      "id": "qt-object-tree",
+      "subject": "Qt",
+      "chapter": "对象树与内存管理",
+      "learnedAt": "2026-12-11",
+      "title": "父对象拥有所有权",
+      "tags": [],
+      "summary": "传了 parent 的对象由父对象负责销毁，子页面不用手动 delete，只 delete 自己的 ui。",
+      "points": [
+        "addWidget 隐式 reparent，页面归栈所有",
+        "懒加载的副作用：页面只创建一次，状态（输入内容、滚动位置）被保留",
+        "没有父对象的顶层窗口要自己管理生命周期"
+      ],
+      "pitfalls": [
+        "把栈里的页面手动 delete 后，QMap 里还留着悬空指针，再点按钮会崩溃",
+        "父对象写错（如写成按钮自己）虽被 addWidget 纠正，但属于应改掉的不一致"
+      ],
+      "example": "auto *page = new DeptWidget(ui->rightMainStackWidget);"
+    },
+    {
+      "id": "qt-sql-connect",
+      "subject": "Qt",
+      "chapter": "QtSql 数据库",
+      "learnedAt": "2026-12-11",
+      "title": "连接 MySQL 与错误处理（待实现）",
+      "tags": [
+        "未写到代码"
+      ],
+      "summary": "QSqlDatabase::addDatabase 指定 QMYSQL 驱动，设置账号密码库名，open() 返回 bool，失败用 lastError().text() 看原因。",
+      "points": [
+        "头文件：QSqlDatabase / QSqlQuery / QSqlError；.pro 里加 QT += sql",
+        "isOpen() 判断连接状态，避免重复 open",
+        "query.lastError().type() 与 QSqlError::NoError 比较判断执行成败"
+      ],
+      "pitfalls": [
+        "db.exec(整段脚本) 一次只能执行一条 SQL，多条语句要按分号拆开逐条执行",
+        "密码写死在代码里不安全，练习项目可接受，正式项目应放配置",
+        "同名连接重复 addDatabase 会警告，连接应只建一次"
+      ],
+      "example": "auto db = QSqlDatabase::addDatabase(\"QMYSQL\");\ndb.setDatabaseName(\"emp_manager\");\nif (!db.open()) qDebug() << db.lastError().text();"
+    },
+    {
+      "id": "qt-file-dialog",
+      "subject": "Qt",
+      "chapter": "文件与对话框",
+      "learnedAt": "2026-12-11",
+      "title": "QFile 与 QFileDialog 读 SQL 脚本（待实现）",
+      "tags": [
+        "未写到代码"
+      ],
+      "summary": "QFileDialog::getOpenFileName 选文件，QFile 以 ReadOnly|Text 打开，readAll 读全文。",
+      "points": [
+        "getOpenFileName(父窗口, 标题, 起始目录, 过滤器)，取消时返回空串，必须判空",
+        "file.open(QIODevice::ReadOnly | QIODevice::Text) 是标志位或运算",
+        "qDebug() 输出调试信息，需 include <QDebug>"
+      ],
+      "pitfalls": [
+        "不判空就打开文件，用户点取消会报错",
+        "脚本文件编码与数据库字符集不一致会导致中文乱码"
+      ],
+      "example": "QString path = QFileDialog::getOpenFileName(this, \"选择脚本\", QDir::homePath(), \"SQL (*.sql)\");\nif (path.isEmpty()) return;"
+    }
+  ],
+  "quizzes": [
+    {
+      "id": "q-qt-stacked",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-11",
+      "type": "选择题",
+      "question": "用 QStackedWidget 切换页面，正确的做法是？",
+      "options": [
+        "每次点击都 new 一个新页面并 show()",
+        "页面创建一次 addWidget 入栈，点击时 setCurrentWidget 切换",
+        "把所有页面叠在一起用 raise() 提升",
+        "删除旧页面再创建新页面"
+      ],
+      "answer": 1,
+      "explanation": "入栈一次、切换显示是标准做法；重复 new 会叠加多个页面，状态也无法保留。"
+    },
+    {
+      "id": "q-qt-sender",
+      "subject": "Qt",
+      "chapter": "元对象系统",
+      "learnedAt": "2026-12-11",
+      "type": "选择题",
+      "question": "在槽函数里取得触发信号的按钮并安全转换类型，推荐写法是？",
+      "options": [
+        "reinterpret_cast<QPushButton*>(sender())",
+        "(QPushButton*)sender()",
+        "qobject_cast<QPushButton*>(sender())",
+        "dynamic_cast<QPushButton*>(this)"
+      ],
+      "answer": 2,
+      "explanation": "qobject_cast 有 Qt 元对象类型检查，转换失败返回 nullptr；reinterpret_cast 无检查。"
+    },
+    {
+      "id": "q-qt-qmap-bracket",
+      "subject": "Qt",
+      "chapter": "容器与字符串",
+      "learnedAt": "2026-12-11",
+      "type": "选择题",
+      "question": "QMap 中用 map[key] 查询一个不存在的键，会发生什么？",
+      "options": [
+        "抛异常",
+        "返回 nullptr 且不改变 map",
+        "插入一个默认值并返回它",
+        "程序崩溃"
+      ],
+      "answer": 2,
+      "explanation": "operator[] 会插入默认值（如 int 的 0），纯查询应使用 value() 或 contains()。"
+    },
+    {
+      "id": "q-qt-area-parent",
+      "subject": "Qt",
+      "chapter": "对象树与内存管理",
+      "learnedAt": "2026-12-11",
+      "type": "简答题",
+      "question": "代码中 new AreaWidget(ui->btnArea) 把父对象写成了按钮本身，为什么程序大概率还能正常运行？应该怎么改？",
+      "options": [],
+      "answer": "因为随后 addWidget 会把页面 reparent 到 QStackedWidget，父对象被纠正为栈。应改成 new AreaWidget(ui->rightMainStackWidget)，与其它页面保持一致。",
+      "explanation": "考察 addWidget 的 reparent 行为和对象树所有权。"
+    },
+    {
+      "id": "q-qt-connect",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-11",
+      "type": "简答题",
+      "question": "新式 connect 语法相比旧式 SIGNAL/SLOT 宏有什么优势？",
+      "options": [],
+      "answer": "新式语法用函数指针，编译期检查信号槽签名是否匹配，写错直接编译报错；旧式用字符串，写错只在运行时警告。且新式支持 Lambda 作槽。",
+      "explanation": "考试答法：编译期检查 + 支持 Lambda。"
+    },
+    {
+      "id": "q-qt-db-exec",
+      "subject": "Qt",
+      "chapter": "QtSql 数据库",
+      "learnedAt": "2026-12-11",
+      "type": "选择题",
+      "question": "用 db.exec() 执行一个包含多条 SQL 语句的脚本文件，正确处理是？",
+      "options": [
+        "直接整段传入 exec 即可",
+        "按分号拆成单条语句逐条执行",
+        "把脚本改成一行再执行",
+        "用 QTextEdit 显示后自动执行"
+      ],
+      "answer": 1,
+      "explanation": "QSqlDatabase::exec 一次执行一条语句，脚本需拆分后逐条执行并逐条判错。"
+    },
+    {
+      "id": "q-qt-filedialog",
+      "subject": "Qt",
+      "chapter": "文件与对话框",
+      "learnedAt": "2026-12-11",
+      "type": "选择题",
+      "question": "QFileDialog::getOpenFileName 用户点击取消时返回什么？",
+      "options": [
+        "nullptr",
+        "空字符串",
+        "上次选择的文件路径",
+        "抛出异常"
+      ],
+      "answer": 1,
+      "explanation": "取消返回空串，使用前必须判空（isEmpty/length==0）。"
+    },
+    {
+      "id": "q-qt-lazy",
+      "subject": "Qt",
+      "chapter": "对象树与内存管理",
+      "learnedAt": "2026-12-11",
+      "type": "简答题",
+      "question": "导航页面为什么采用懒加载（首次点击才创建）？有什么副作用？",
+      "options": [],
+      "answer": "避免程序启动时创建全部页面，启动更快、内存更省；副作用是页面只创建一次，输入内容和状态会被保留，切换回来还在。",
+      "explanation": "懒加载 + 状态保留是这个设计的两个要点。"
+    }
+  ],
+  "code": [
+    {
+      "id": "code-qt-open-right",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-13",
+      "title": "员工管理系统：openRightWidget 页面切换",
+      "description": "四个导航按钮共用槽函数 openRightWidget：sender() 分流、QMap 映射、懒加载创建页面、addWidget 入栈、setCurrentWidget 切换。找出其中的小问题并说明改法。",
+      "starter": "void EmpManagerSystemWidget::openRightWidget()\n{\n    QPushButton *currentBtn = reinterpret_cast<QPushButton*>(sender());\n    switch (btnToIndex[currentBtn]) {\n    case 3:\n        if (btnToWidgets[ui->btnArea] == nullptr) {\n            btnToWidgets[ui->btnArea] = new AreaWidget(ui->btnArea);\n            ui->rightMainStackWidget->addWidget(btnToWidgets[ui->btnArea]);\n            btnToWidgets[ui->btnArea]->show();\n        }\n        break;\n    // case 1/2/4 类似\n    }\n    ui->rightMainStackWidget->setCurrentWidget(btnToWidgets[currentBtn]);\n}",
+      "solution": "// 改法要点：\n// 1. reinterpret_cast 改 qobject_cast<QPushButton*>(sender())\n// 2. AreaWidget 父对象改 ui->rightMainStackWidget（原写成按钮自己）\n// 3. btnToIndex[currentBtn] 改 btnToIndex.value(currentBtn, -1)，避免插入默认值\n// 4. show() 可删，显示由 QStackedWidget 统一管理",
+      "explanation": "主框架逻辑正确：多对一信号槽 + QMap 映射 + 懒加载 + 入栈切换。问题都在细节：类型转换安全性、父对象笔误、QMap [] 副作用。"
+    },
+    {
+      "id": "code-qt-sysreset-todo",
+      "subject": "Qt",
+      "chapter": "QtSql 数据库",
+      "learnedAt": "2026-12-13",
+      "title": "员工管理系统：重置系统页（待实现）",
+      "description": "下一步要实现 SysResetWidget：选 SQL 脚本文件、连接 MySQL、逐条执行脚本、QTextEdit 显示彩色日志。先说清实现步骤和每步的判错方式。",
+      "starter": "// SysResetWidget 目前只有构造/析构的 qDebug\n// 目标：QFileDialog 选 .sql → QFile readAll → QSqlDatabase 连 QMYSQL\n//      → 拆分语句逐条 exec → QTextEdit append 彩色日志",
+      "solution": "// 步骤：\n// 1. .pro 加 QT += sql\n// 2. getOpenFileName 选文件，判空返回\n// 3. QFile ReadOnly|Text 打开，readAll 读脚本\n// 4. addDatabase(\"QMYSQL\") 设置账号/密码/库名，open() 判 bool，失败显示 lastError\n// 5. 脚本按 ';' 拆分，逐条 db.exec，lastError().type()!=NoError 则红色日志并停止/跳过\n// 6. 全部成功绿色日志提示",
+      "explanation": "关键坑：exec 一次一条语句必须拆脚本；每一步都要判错并把错误显示到日志区，而不是只 qDebug。"
+    }
+  ]
+}
