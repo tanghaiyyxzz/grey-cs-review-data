@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "knowledge": [
     {
       "id": "qt-project-structure",
@@ -325,6 +325,149 @@
         "main 里连接失败不 show 窗口却继续 exec()，程序无窗口空转，应 return 1 退出"
       ],
       "example": "inline QSqlDatabase db;  // global.h，C++17\nif (!MysqlOpen::initSQLDB(db)) return 1;"
+    },
+    {
+      "id": "qt-layouts",
+      "subject": "Qt",
+      "chapter": "布局管理",
+      "learnedAt": "2026-12-15",
+      "title": "盒布局与网格布局嵌套",
+      "tags": [],
+      "summary": "QHBoxLayout 左右排列、QVBoxLayout 上下排列、QGridLayout 按行列放控件；addLayout 把子布局嵌进父布局，布局接管控件几何。",
+      "points": [
+        "网格位置：行 = index/列数，列 = index%列数",
+        "addWidget 加控件，addLayout 加子布局，addStretch 占满空白",
+        "布局会随窗口缩放自动调整控件大小位置，不用手写坐标"
+      ],
+      "pitfalls": [
+        "同一个布局指针 new 两次，第一个没父对象也没释放会泄漏",
+        "布局没装进窗口（没传 this、没 addLayout）时靠 setGeometry 手动定位，窗口尺寸变化就错位"
+      ],
+      "example": "mainLayout = new QHBoxLayout(this);\nleftLayout->addWidget(lcdNumber);\nleftLayout->addLayout(btnsLayout);\nbtnsLayout->addWidget(btn, i/3, i%3);"
+    },
+    {
+      "id": "qt-qmap-buttons",
+      "subject": "Qt",
+      "chapter": "布局管理",
+      "learnedAt": "2026-12-15",
+      "title": "QMap 批量管理控件",
+      "tags": [],
+      "summary": "QMap<QString, QPushButton*> 用按钮文字当键，循环批量创建按钮并统一 connect；keys() 取键列表遍历。",
+      "points": [
+        "QMap 按 key 排序，遍历顺序由 key 决定而非插入顺序，数字键排在中文键之前",
+        "循环里反复调用 keys() 会重建列表，应先存一份"
+      ],
+      "pitfalls": [
+        "用 [] 取不存在的键会插入默认值，查按钮时注意"
+      ],
+      "example": "for (int i = 0; i < 10; i++)\n    btns[QString::number(i)] = new QPushButton(QString::number(i), this);"
+    },
+    {
+      "id": "qt-sender-dispatch",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-15",
+      "title": "多按钮共用槽：sender 分发与输入状态机",
+      "tags": [],
+      "summary": "多个按钮共用一个槽，槽里 sender() 判断来源再分流；猜数字游戏用 globalText 攒满 2 位触发判定并清空，构成简单状态机。",
+      "points": [
+        "退出→close()，重来→reGame()，数字→追加到输入缓冲",
+        "构造末尾手动 btns[\"重来\"]->clicked() 发信号初始化游戏",
+        "判定结果用 setText 把新消息拼在历史前面，QLabel 支持 HTML 富文本"
+      ],
+      "pitfalls": [
+        "sender() 转换用 reinterpret_cast 或 C 强转没有类型检查，应 qobject_cast",
+        "输入 05 这类前导零数字永远猜不中 10~99 的目标"
+      ],
+      "example": "QPushButton *btn = qobject_cast<QPushButton*>(sender());\nif (btn->text() == \"退出\") close();"
+    },
+    {
+      "id": "qt-lcdnumber",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-15",
+      "title": "QLCDNumber 数字显示",
+      "tags": [],
+      "summary": "QLCDNumber 以液晶字体显示数字，setDigitCount 限定位数，display 可传 int、double 或 QString。",
+      "points": [
+        "display(QString) 直接显示输入中的字符串",
+        "setDigitCount(2) 适合两位数游戏"
+      ],
+      "pitfalls": [],
+      "example": "lcdNumber->setDigitCount(2);\nlcdNumber->display(globalText);"
+    },
+    {
+      "id": "qt-random",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-15",
+      "title": "随机数：qrand 的种子问题与 QRandomGenerator",
+      "tags": [],
+      "summary": "qrand()%90+10 生成 10~99，但 qrand 是旧式伪随机，不设种子每次启动序列相同；Qt6 已移除 qrand，应改 QRandomGenerator。",
+      "points": [
+        "QRandomGenerator::global()->bounded(10, 100) 直接生成 [10,100) 的随机数且自动播种",
+        "qsrand(time) 是旧式播种法，Qt6 不再可用"
+      ],
+      "pitfalls": [
+        "没设种子：每局目标数相同，玩家第二次就知道答案",
+        "把 qrand 写法搬到 Qt6 工程会编译失败"
+      ],
+      "example": "int target = QRandomGenerator::global()->bounded(10, 100);"
+    },
+    {
+      "id": "qt-stacked-layout",
+      "subject": "Qt",
+      "chapter": "布局管理",
+      "learnedAt": "2026-12-15",
+      "title": "QStackedLayout 叠放切换",
+      "tags": [],
+      "summary": "QStackedLayout 把多个控件叠在同一位置，只显示 currentIndex 那个；与 QStackedWidget 思想相同，前者是布局、后者是控件。",
+      "points": [
+        "addWidget 逐个加入，setCurrentIndex/setCurrentWidget 切换",
+        "图片轮播中当前图片会盖住悬浮按钮，切换后 lower() 把图片沉到按钮下方"
+      ],
+      "pitfalls": [
+        "lower() 是绕法：按钮应作为窗口子控件并 raise() 到顶层，或用布局分层管理"
+      ],
+      "example": "labelsLayout = new QStackedLayout(this);\nlabelsLayout->setCurrentIndex(newIndex);"
+    },
+    {
+      "id": "qt-timer",
+      "subject": "Qt",
+      "chapter": "定时器",
+      "learnedAt": "2026-12-15",
+      "title": "QTimer 定时自动播放",
+      "tags": [],
+      "summary": "QTimer 按间隔发 timeout 信号，槽里切换下一张图片并回绕；手动操作时 stop 再 start 重置计时。",
+      "points": [
+        "timer 以 this 为父对象，随窗口自动销毁",
+        "start() 不带参数沿用上次间隔",
+        "回绕用 (current+1) % 总数 一句代替 if-else"
+      ],
+      "pitfalls": [
+        "回绕逻辑在多个函数重复写，改一处漏一处"
+      ],
+      "example": "connect(timer, &QTimer::timeout, this, &PicsWidget::autoPlay);\ntimer->start(3000);"
+    },
+    {
+      "id": "qt-pixmap",
+      "subject": "Qt",
+      "chapter": "图片处理",
+      "learnedAt": "2026-12-15",
+      "title": "QPixmap 加载、判空与缩放",
+      "tags": [],
+      "summary": "QPixmap 从文件加载图片给 QLabel 显示；加载失败返回空图必须判 isNull，显示前应 scaled 到控件大小。",
+      "points": [
+        "qApp->applicationDirPath() 取 exe 目录拼相对路径，不依赖工作目录",
+        "scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation) 等比平滑缩放",
+        "文件名可用 QString(\"%1.jpg\").arg(i+1) 格式化"
+      ],
+      "pitfalls": [
+        "不判空：路径错了界面只空白、无提示",
+        "不缩放：原图超大被裁切，超小只占一角",
+        "照片放 exe 同级 pic 文件夹，部署时要一起带走"
+      ],
+      "example": "QPixmap pm(path);\nif (!pm.isNull())\n    label->setPixmap(pm.scaled(label->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));"
     }
   ],
   "quizzes": [
@@ -510,6 +653,92 @@
       "options": [],
       "answer": "QMap 的 [] 会插入默认值 0，部门被写成 id=0 且不报错。应改用 value(deptName,-1)，查不到就返回 false 拒绝保存。",
       "explanation": "和 QMap [] 副作用同一考点，出现在真实业务代码里。"
+    },
+    {
+      "id": "q-qt-qrand-seed",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-15",
+      "type": "选择题",
+      "question": "猜数字游戏用 qrand()%90+10 生成目标数且没设种子，每次启动程序会出现什么现象？",
+      "options": [
+        "目标数每次都不同",
+        "目标数序列每次都相同",
+        "目标数固定为 10",
+        "程序崩溃"
+      ],
+      "answer": 1,
+      "explanation": "qrand 是伪随机序列，默认种子相同则序列相同；应改 QRandomGenerator::global()->bounded(10,100)，自动播种。"
+    },
+    {
+      "id": "q-qt-grid-pos",
+      "subject": "Qt",
+      "chapter": "布局管理",
+      "learnedAt": "2026-12-15",
+      "type": "选择题",
+      "question": "12 个按钮放进 3 列的 QGridLayout，第 i 个按钮（从 0 数）的行列是？",
+      "options": [
+        "行 i%3，列 i/3",
+        "行 i/3，列 i%3",
+        "行 i，列 3",
+        "行 3，列 i"
+      ],
+      "answer": 1,
+      "explanation": "整除得行、取余得列：i/3 是行号，i%3 是列号。"
+    },
+    {
+      "id": "q-qt-stacked-layout-vs-widget",
+      "subject": "Qt",
+      "chapter": "布局管理",
+      "learnedAt": "2026-12-15",
+      "type": "选择题",
+      "question": "QStackedLayout 与 QStackedWidget 的区别是？",
+      "options": [
+        "没有区别",
+        "前者是布局、后者是控件，切换思想相同",
+        "前者只能放图片",
+        "后者不能切换页面"
+      ],
+      "answer": 1,
+      "explanation": "QStackedLayout 是布局管理器，QStackedWidget 是带布局的控件；都用 setCurrentIndex/setCurrentWidget 切换。"
+    },
+    {
+      "id": "q-qt-pixmap-null",
+      "subject": "Qt",
+      "chapter": "图片处理",
+      "learnedAt": "2026-12-15",
+      "type": "选择题",
+      "question": "QPixmap 加载不存在的图片文件后直接 setPixmap 给 QLabel，结果是？",
+      "options": [
+        "程序崩溃",
+        "弹出错误对话框",
+        "标签空白且无任何提示",
+        "显示默认图片"
+      ],
+      "answer": 2,
+      "explanation": "加载失败返回空 QPixmap，不判 isNull 就静默空白；应判空并提示路径问题。"
+    },
+    {
+      "id": "q-qt-timer-restart",
+      "subject": "Qt",
+      "chapter": "定时器",
+      "learnedAt": "2026-12-15",
+      "type": "简答题",
+      "question": "图片轮播手动切图时为什么要先 timer->stop() 再 timer->start()？start() 不带参数是什么意思？",
+      "options": [],
+      "answer": "重置计时，避免刚手动切图就被定时器立刻切走；start() 不带参数沿用上一次 start(3000) 的间隔。",
+      "explanation": "考察 QTimer 的间隔保存与手动/自动播放的配合。"
+    },
+    {
+      "id": "q-qt-qmap-order",
+      "subject": "Qt",
+      "chapter": "布局管理",
+      "learnedAt": "2026-12-15",
+      "type": "简答题",
+      "question": "QMap<QString,QPushButton*> 先插入数字键 0~9 再插入「重来」「退出」，遍历 keys() 时按钮在网格中的顺序由什么决定？",
+      "options": [],
+      "answer": "由 key 的排序决定而非插入顺序：QMap 按 key 升序，数字键在前、中文键在后，所以网格里数字在前两行多、「退出」「重来」在最后。",
+      "explanation": "考察 QMap 有序容器的遍历顺序。"
     }
   ],
   "code": [
@@ -532,8 +761,8 @@
       "title": "员工管理系统：重置系统页（已实现，找错）",
       "description": "SysResetWidget 已实现：选 SQL 脚本、连接 MySQL、exec 执行、日志显示。找出其中至少 3 个问题并说明改法。",
       "starter": "void SysResetWidget::doSQLReset()\n{\n    ui->textEdit->clear();\n    if (file.fileName().length() == 0) { /* 红色提示 */ return; }\n    if (file.open(QIODevice::ReadOnly | QIODevice::Text))\n    {\n        sqlCmd = file.readAll();\n        if (sqlCmd.length() > 0)\n        {\n            ui->btnOpenDB->clicked();   // 该槽里 file.setFileName(\"\")\n            if (db.isOpen())\n            {\n                QSqlQuery query = db.exec(sqlCmd);\n                if (query.lastError().type() == QSqlError::NoError)\n                    ui->textEdit->append(\"<b style='color:red'>数据库重置成功</b>\");\n            }\n        }\n        return;\n    }\n    // open 失败：无任何提示\n}",
-      "solution": "// 问题与改法：\n// 1. exec 整段脚本：拆分多条 SQL 逐条执行，逐条判错\n// 2. file 未 close：执行完 close()，否则第二次 open 失败\n// 3. open 失败无提示：补 else 显示 file.errorString()\n// 4. btnOpenDB 槽里 setFileName(\"\") 清掉已选文件：去掉这行，连接判断独立成函数\n// 5. 成功提示误用红色；sqlCmd 原样 append 会被当 HTML，应转义",
-      "explanation": "功能骨架完整（判空、判 open、判 lastError 都有），问题集中在资源释放、错误分支完整性和 exec 的单语句限制。"
+      "solution": "// 问题与改法：\n// 1. exec 整段脚本：QMYSQL 往往能跑通多语句，但后续语句的错误未必当下反映在 lastError 上，且 DDL 隐式提交会半截生效；应拆分逐条执行，失败即停并报告第几条\n// 2. file 未 close：执行完 close()，否则第二次 open 失败\n// 3. open 失败无提示：补 else 显示 file.errorString()\n// 4. btnOpenDB 槽里 setFileName(\"\") 清掉已选文件：去掉这行，连接判断独立成函数\n// 5. 成功提示误用红色；sqlCmd 原样 append 会被当 HTML，应转义",
+      "explanation": "功能骨架完整（判空、判 open、判 lastError 都有），问题集中在资源释放、错误分支完整性和整段 exec 的错误定位（单语句限制是 SQLite 的，QMYSQL 的风险在半截生效与假成功）。"
     },
     {
       "id": "code-qt-emp-crud",
@@ -545,6 +774,28 @@
       "starter": "void EmpWidget::doDelete()\n{\n    QSet<int> rows;\n    for (const auto &index : selectionModel->selectedIndexes())\n        rows.insert(index.row());\n    for (const int &row : rows)\n        model->removeRow(row);   // QSet 无序，且删行后行号前移\n    ui->btnSubmit->clicked();\n    ui->btnFlush->clicked();\n}\n\nQVariant EmpController::data(const QModelIndex &idx, int role) const\n{\n    if (idx.column() == 3 && role == Qt::DisplayRole)\n    {\n        MysqlOpen::getDeptId2Text(deptId2Text);  // 每次显示都查库\n        return deptId2Text[QSqlTableModel::data(idx, role).toInt()];\n    }\n    return QSqlTableModel::data(idx, role);\n}",
       "solution": "// 改法：\n// 1. 删除：把 rows 排序后从大到小 removeRow，避免行号前移删错\n// 2. data()：映射表只在部门变化时刷新并缓存，data() 只查表不查库\n// 3. deptId2Text[...] 改 value(id, \"未知部门\")，避免插入默认值",
       "explanation": "MVC 分层是对的：Model 负责数据转换，View 负责显示，委托负责编辑方式。问题在行号动态性和 data() 的高频调用特性。"
+    },
+    {
+      "id": "code-qt-guess-game",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-15",
+      "title": "猜数字游戏：随机数与 sender 转换找错",
+      "description": "LayoutWidget 用 QMap 管 12 个按钮、共用 playGame 槽、globalText 攒两位判定。找出随机数与类型转换两个问题并说明改法。",
+      "starter": "void LayoutWidget::reGame()\n{\n    globalData = qrand() % 90 + 10;   // 没设种子\n}\n\nvoid LayoutWidget::playGame()\n{\n    QPushButton *currentBtn = reinterpret_cast<QPushButton*>(this->sender());\n    if (globalText.size() != 2) {\n        globalText += currentBtn->text();\n        lcdNumber->display(globalText);\n    }\n    // 攒满 2 位后判定大小\n}",
+      "solution": "// 改法：\n// 1. 随机数改 QRandomGenerator::global()->bounded(10, 100)，自动播种且 Qt6 可用\n// 2. reinterpret_cast 改 qobject_cast<QPushButton*>(sender())，失败返回 nullptr 先判空\n// 3. 顺手修：leftLayout 只 new 一次；输入首位为 0 时给提示（目标是两位数）",
+      "explanation": "布局与状态机逻辑正确；问题在旧式随机数的种子与强转的类型安全。"
+    },
+    {
+      "id": "code-qt-pics-carousel",
+      "subject": "Qt",
+      "chapter": "图片处理",
+      "learnedAt": "2026-12-15",
+      "title": "图片轮播：加载判空与缩放找错",
+      "description": "PicsWidget 用 QStackedLayout 叠 13 张图片、QTimer 每 3 秒自动切图。找出图片显示与路径处理的问题并说明改法。",
+      "starter": "for (int i = 0; i < PIC_SIZE; i++)\n{\n    pics[i] = new QLabel(this);\n    pics[i]->setPixmap(QPixmap(picsPath + QString(\"%1.jpg\").arg(i+1)));\n    labelsLayout->addWidget(pics[i]);\n}\n// picsPath = qApp->applicationDirPath() + \"/pic/\"",
+      "solution": "// 改法：\n// 1. 先 QPixmap pm(path); if (pm.isNull()) 显示「图片加载失败」占位文字\n// 2. setPixmap 前 pm.scaled(窗口大小, Qt::KeepAspectRatio, Qt::SmoothTransformation)\n// 3. 回绕逻辑合并为 (current+1)%PIC_SIZE，autoPlay 与 changePic 共用一个 nextPic(step) 函数\n// 4. sender 强转改 qobject_cast",
+      "explanation": "轮播骨架完整（定时、回绕、手动重置计时都有）；问题在图片资源的健壮性处理。"
     }
   ]
 }
