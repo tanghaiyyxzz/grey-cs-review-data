@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "knowledge": [
     {
       "id": "qt-project-structure",
@@ -645,19 +645,21 @@
         "QFile",
         "事件处理"
       ],
-      "summary": "文件对话框选路径、QFile 以 Text 模式读写、toUtf8 保证编码；closeEvent 是事件处理函数，靠 event->accept() 或 ignore() 决定窗口关不关，保存被取消时必须 ignore。",
+      "summary": "QFile 读写与 closeEvent 关闭链（12 月 17 日更新）：1216002 的 closeEvent 递归已在 12 月 17 日版修掉，改成模态确认；完整版还需 saveFile 返回 bool 与 Save/Discard/Cancel 三按钮，保存失败或取消时 ignore 阻止关闭，主窗口逐个检查子窗口关闭结果。",
       "points": [
-        "getOpenFileName 与 getSaveFileName 选路径，过滤器用换行分组：C++ 代码、WEB 代码、配置文件",
-        "新文件 fileName 为空时走保存对话框，已有文件直接覆写；split(\"/\") 取最后一段作标题",
-        "两级关闭链：主窗口 closeEvent 遍历子窗口逐个 close()，每个文档在自己的 closeEvent 里处理保存",
-        "closeEvent 里按保存结果决定 accept 或 ignore：保存成功 accept，取消或失败 ignore 阻止关闭"
+        "QFile 读写配对：open(模式) → readAll/write → close；QTextStream 在 QFile 上做编解码，setCodec 后 readAll 解码、operator<< 编码",
+        "close() 只是发送 QCloseEvent，关不关由 closeEvent 的 accept()/ignore() 决定；不在 closeEvent 里调 close()（会递归触发）",
+        "saveFile 返回 bool：未修改 true；新文件走 saveAsFile，取消选文件 false；写盘失败 false；成功 true",
+        "closeEvent 三按钮：未修改 accept；Save 时 saveFile 成功 accept、失败 ignore；Discard accept；Cancel ignore",
+        "主窗口 closeEvent 逐个 sub->close() 检查返回值，任一 false 就 ignore 主窗口关闭；用 QMessageBox::question 静态函数免 new 泄漏",
+        "验证三个取消路径：关闭确认点取消、保存对话框点取消、关主窗口时任一文档点取消，窗口与内容都保留"
       ],
       "pitfalls": [
-        "在 closeEvent 里调用 this->close()：会再次触发 closeEvent 形成递归",
-        "保存对话框点了取消窗口照样关闭：内容直接丢失；saveFile 要返回是否保存成功，取消时 ignore 事件",
-        "保存对话框只有「所有文件」过滤器且无默认扩展名：用户不打扩展名就存成无后缀文件"
+        "Yes/No 两按钮没有反悔机会；saveFile 是 void 时保存被取消窗口照样关，内容丢失",
+        "closeEvent 里调 this->close() 递归触发 closeEvent（1216002 原 bug，12 月 17 日已修）",
+        "QMessageBox 用 new 建无父对象不释放：每关一次漏一个"
       ],
-      "example": "void TextEdit::closeEvent(QCloseEvent *event) {\n    if (!isWindowModified()) { event->accept(); return; }\n    if (saveFile())  // 返回是否保存成功，取消返回 false\n        event->accept();\n    else\n        event->ignore();  // 取消保存则不关窗口\n}"
+      "example": "void TextEdit::closeEvent(QCloseEvent *event)\n{\n if (!isWindowModified()) { event->accept(); return;}\n auto btn = QMessageBox::question(this, tr(\"保存\"), tr(\"文档已修改，是否保存？\"),\n QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);\n if (btn == QMessageBox::Save) {\n if (saveFile()) event->accept(); else event->ignore();\n} else if (btn == QMessageBox::Discard) event->accept();\n else event->ignore();\n}"
     },
     {
       "id": "qt-cross-project-patterns",
@@ -693,16 +695,19 @@
       ],
       "summary": "窗口菜单不用自己算布局：QMdiArea 自带 tileSubWindows（平铺）、cascadeSubWindows（层叠）、activateNext/PreviousSubWindow（切换）四个槽，动作直接连过去即可。关闭当前用活动子窗口的 close()，关闭全部遍历 subWindowList() 逐个 close()，每个文档的 closeEvent 保存确认都会被触发。",
       "points": [
-        "平铺/层叠/上一个/下一个都是 QMdiArea 的现成槽，connect 到动作的 triggered 即可，不需要中转函数",
-        "关闭全部：for (auto *sub : mdiArea->subWindowList()) sub->close(); 逐个 close 才能触发每个文档的关闭确认链，直接 delete 会绕过保存确认",
-        "关闭当前：取 activeSubWindow() 判空后 sub->close()，语义是关子窗口；对 widget 调 close() 是否连带关子窗口依赖 Qt 内部处理，不如直接关子窗口明确",
-        "主窗口 closeEvent 循环关闭子窗口后要检查结果：还有子窗口没关掉（用户取消保存）时 event->ignore() 阻止主窗口关闭，全部关掉才 accept()"
+        "原理：QMdiArea 维护子窗口列表，平铺/层叠/切换都有现成槽 tileSubWindows、cascadeSubWindows、activateNext/PreviousSubWindow，动作直连即可，不写 Lambda 中转",
+        "窗口组直连：connect(ui->actionPP, &QAction::triggered, ui->mdiArea, &QMdiArea::tileSubWindows); 其余三个同理",
+        "关闭当前关子窗口本身：if (auto *sub = ui->mdiArea->activeSubWindow()) sub->close(); 触发文档 closeEvent 保存确认；关 widget 本身是否连带关子窗口不明确",
+        "关闭全部遍历 subWindowList() 逐个 close()，每个文档的保存确认都会触发；直接 delete 会绕过确认丢内容",
+        "主窗口 closeEvent 检查结果：QWidget::close() 返回 bool，任一子窗口返回 false 就 event->ignore() 阻止主窗口关闭，全部成功才 accept()",
+        "验证：开三个文档平铺/层叠/切换正常；改一文档点关闭全部弹确认；取消时文档与主窗口都还在"
       ],
       "pitfalls": [
-        "主窗口 closeEvent 只循环 a->close() 不看返回值、也不 accept/ignore：某个文档拒绝关闭时主窗口照样关，数据丢失",
-        "关闭全部用 delete 子窗口代替 close()：绕过 closeEvent 保存确认"
+        "主窗口 closeEvent 只循环 close() 不看返回值、也不 accept/ignore：文档拒绝关闭时主窗口照样关",
+        "关闭全部用 delete 子窗口代替 close()：绕过 closeEvent 保存确认",
+        "closeFile 用 reinterpret_cast 取控件再 edit->close()：应改 subWindow->close() 并 qobject_cast 判空"
       ],
-      "example": "connect(ui->actionPP, &QAction::triggered, ui->mdiArea, &QMdiArea::tileSubWindows);\nconnect(ui->actionCD, &QAction::triggered, ui->mdiArea, &QMdiArea::cascadeSubWindows);\n// 关闭全部\nfor (auto *sub : ui->mdiArea->subWindowList()) sub->close();"
+      "example": "connect(ui->actionPP, &QAction::triggered, ui->mdiArea, &QMdiArea::tileSubWindows);\nconnect(ui->actionCD, &QAction::triggered, ui->mdiArea, &QMdiArea::cascadeSubWindows);\nvoid MultEditor::closeEvent(QCloseEvent *event)\n{\n for (auto *sub: ui->mdiArea->subWindowList())\n if (!sub->close()) { event->ignore(); return;}\n event->accept();\n}"
     },
     {
       "id": "qt-context-menu",
@@ -715,16 +720,19 @@
       ],
       "summary": "QTextEdit 自带标准右键菜单（撤销/重做/剪切/复制/粘贴/删除/全选），重写 contextMenuEvent 时用 createStandardContextMenu() 拿到现成菜单，改文字与图标后再 exec 弹出，不必从零拼菜单。",
       "points": [
-        "createStandardContextMenu() 返回 QMenu*，所有权归调用者，exec 完要 delete",
-        "menu->exec(event->globalPos()) 用全局坐标弹出，exec 是模态的，返回后菜单即可释放",
-        "改动作文字时 QAction 的 text 里 \\t 后面是快捷键提示文字，写错会误导用户（如 Delete 应为 Del、全选应为 Ctrl+A）",
-        "按 actions() 下标取动作很脆弱，菜单项顺序随 Qt 版本与状态变化；更稳的是按 objectName 或原文字查找"
+        "原理：QTextEdit 内置标准右键菜单（撤销/重做/剪切/复制/粘贴/删除/全选），createStandardContextMenu() 返回现成 QMenu*，所有权归调用者，exec 完 delete",
+        "重写 contextMenuEvent：QMenu *menu = createStandardContextMenu(); 改动作后 menu->exec(event->globalPos()); delete menu;",
+        "按 shortcut 认动作不按下标记：if (act->shortcut() == QKeySequence::Undo) 改撤销；菜单顺序变了也不错位",
+        "setText 只写标签，快捷键由 QAction 的 shortcut 属性自动显示，不要手写 \\tCtrl+Z；Delete 标准动作无 shortcut，按原文匹配",
+        "加自己的菜单项用 menu->addAction(...) 再 connect；exec 模态返回所选动作，popup 异步则要处理菜单释放",
+        "验证：选中文字时复制/剪切可用且快捷键显示正确；无选区时自动变灰（标准菜单自带状态）"
       ],
       "pitfalls": [
-        "把 Delete 的提示写成 Ctrl+V、全选写成 Ctrl+V：菜单显示的快捷键与实际不符",
-        "只给个别动作文字加 tr()、其余写死中文：翻译时覆盖不到，界面语言混杂"
+        "按 at(0)/at(3) 下标取动作：菜单项顺序随 Qt 版本与状态变化就错位",
+        "Delete 提示写成 Ctrl+V、全选写成 Ctrl+V：快捷键提示与实际不符；Redo 写成「重置」应为「重做」",
+        "只有个别动作文字加 tr()、其余写死中文：翻译覆盖不到，界面语言混杂"
       ],
-      "example": "void TextEdit::contextMenuEvent(QContextMenuEvent *event)\n{\n    QMenu *menu = createStandardContextMenu();\n    // 改文字/图标...\n    menu->exec(event->globalPos());\n    delete menu;\n}"
+      "example": "void TextEdit::contextMenuEvent(QContextMenuEvent *event)\n{\n QMenu *menu = createStandardContextMenu();\n for (QAction *act: menu->actions()) {\n if (act->shortcut() == QKeySequence::Undo) { act->setText(tr(\"撤销\")); act->setIcon(QIcon(\":/icons/edit_undo.png\"));}\n else if (act->shortcut() == QKeySequence::Redo) { act->setText(tr(\"重做\")); act->setIcon(QIcon(\":/icons/edit_redo.png\"));}\n else if (act->shortcut() == QKeySequence::Copy) act->setText(tr(\"复制\"));\n}\n menu->exec(event->globalPos());\n delete menu;\n}"
     },
     {
       "id": "qt-translator",
@@ -737,16 +745,19 @@
       ],
       "summary": "Qt 国际化三步：代码里用 tr() 标记待译字符串，lupdate 收集成 .ts 文件，翻译后用 lrelease 编译成 .qm；运行时 QTranslator::load 加载 .qm 并 installTranslator 到 QApplication，界面字符串按翻译显示。",
       "points": [
-        "只有 tr() 包住的字符串和 .ui 里的字符串会被 lupdate 收集，写死的中文字符串译不到",
-        "installTranslator 必须在创建主窗口之前，已创建的窗口不会自动刷新语言（运行时切换语言还要调 retranslateUi 并处理 LanguageChange 事件）",
-        "QTranslator::load 返回 bool，失败时静默无翻译：必须判返回值并打印尝试路径",
-        ".qm 路径同样受影子构建影响：exe 在 build 的 debug 里，applicationDirPath()+\"/translations/en.qm\" 找不到就加载失败；把 .qm 放进 .qrc 资源或按候选路径查找更稳"
+        "原理四段：tr() 标记源文 → lupdate 收集成.ts（XML，unfinished 未译）→ 翻译后 lrelease 编译成.qm → QTranslator::load 加载并 installTranslator",
+        "只有 tr() 包住的字符串与.ui 字符串会被收集，写死中文译不到；.pro 里登记 TRANSLATIONS += en.ts",
+        ".qm 放进.qrc 资源，load(\":/translations/en.qm\") 判返回值，失败打印路径；资源路径不受影子构建影响",
+        "installTranslator 在创建主窗口之前；运行时切换语言要 remove/install 后调 ui->retranslateUi(this)，自己 setText 的文字手动刷新",
+        "排查顺序：先看 load 返回值（路径错还是没译完），再看.ts 的 unfinished 条数，再查字符串是否 tr()",
+        "验证：故意改名.qm 控制台报加载失败；恢复后菜单变英文；未译条目显示中文说明是 unfinished"
       ],
       "pitfalls": [
-        "load 不判返回值：路径错了界面还是中文，看不出是没加载还是没翻译",
-        ".ts 里 unfinished 的条目运行时回退显示原文，译完 3/32 时英文界面基本还是中文"
+        "load 不判返回值：路径错了界面还是中文，分不清是没加载还是没翻译",
+        "applicationDirPath()+\"/translations/en.qm\" 在影子构建下指向 build/debug/translations，多半不存在",
+        "installTranslator 在建窗口之后：已建窗口文字已定格，不 retranslateUi 不刷新"
       ],
-      "example": "QTranslator trans;\nif (!trans.load(\":/translations/en.qm\"))\n    qDebug() << \"翻译文件加载失败\";\napp.installTranslator(&trans);"
+      "example": "QTranslator trans;\nbool ok = trans.load(\":/translations/en.qm\");\nif (!ok) qDebug() << \"翻译加载失败\";\nelse a.installTranslator(&trans);\n// 运行时切换后：ui->retranslateUi(this);"
     },
     {
       "id": "qt-textstream-codec",
@@ -759,16 +770,20 @@
       ],
       "summary": "QString 内部是 Unicode，文件里是字节。QTextStream 架在 QFile 上，setCodec 指定编解码器后 readAll 把字节解成文字、operator<< 把文字编回字节。读写两端要用同一编码，中文文件在 UTF-8 与 GB18030 之间切换靠的就是这一步。",
       "points": [
-        "读：QTextStream stream(&file); stream.setCodec(\"GB18030\"); QString text = stream.readAll(); 写：同样 setCodec 后 stream << text",
-        "GB18030 是 GB2312/GBK 的超集，处理旧中文文件用 GB18030 或 GBK 都可，菜单写 GB2312 时代码传 GBK 更稳",
-        "编码名不要取动作的显示文字：文字改了或被翻译就对不上 codec 名，用固定字符串或 action 的 data 映射",
-        "每个文档记住自己的编码；切换编码要回磁盘重读原始字节重新解码，有未保存修改时只改编码名、保存时生效，不能重读冲掉内容"
+        "原理：QString 是 Unicode、文件是字节；QTextStream setCodec 后 readAll 解码、operator<< 编码；QIODevice::Text 管换行转换，与编解码是两回事",
+        "编码包含关系 GB2312 ⊂ GBK ⊂ GB18030，读旧中文文件用 GB18030 最稳；codec 名不要取动作显示文字，用固定字符串或 action 的 data",
+        "编码归文档：成员 m_codecName 默认 UTF-8，主窗口创建文档时 setCodecName(code) 传入，不让文档反查主窗口",
+        "读写共用：openFile 用 QTextStream 读、saveToFile 用 QTextStream 写，saveFile 返回 bool，saveAsFile 取消返回 false",
+        "打开后才 connect textChanged（Qt::UniqueConnection 防重复），setText 读入内容不误标已修改，随后 setWindowModified(false)",
+        "切换编码回磁盘重读字节重新解码；有未保存修改时只改编码名、保存时生效，重读会冲掉内容",
+        "验证：ANSI 中文 txt 切 GB18030 打开正常、切 UTF-8 乱码、切回恢复；新建文档改字后切编码内容不丢"
       ],
       "pitfalls": [
-        "只在新建文档时快照全局编码：已打开的文档切编码不会重新解码，界面显示与实际编码不一致",
-        "setCodec 传临时字符串的 data() 虽然当场查表没问题，但把编码名存在临时变量里跨函数用会悬空，编码名存 QString 成员"
+        "只在新建时快照全局编码：已打开文档切编码不重新解码，显示与实际不一致",
+        "文档类 include 主窗口头文件遍历 topLevelWidgets 找配置：耦合太重，创建时传参更直接",
+        "saveAsFile 只有声明没有函数体：链接报错；另存成功后要同步更新 file 路径与标题"
       ],
-      "example": "QTextStream stream(&file);\nstream.setCodec(code.toLatin1());\nQString text = stream.readAll();   // 字节 -> Unicode"
+      "example": "bool TextEdit::saveToFile(const QString &fileName)\n{\n QFile f(fileName);\n if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) return false;\n QTextStream stream(&f);\n stream.setCodec(m_codecName.toLatin1());\n stream << toPlainText();\n f.close();\n file.setFileName(fileName);\n setWindowTitle(QFileInfo(fileName).fileName() + \"[*]\");\n setWindowModified(false);\n return true;\n}\nbool TextEdit::saveAsFile()\n{\n QString fn = QFileDialog::getSaveFileName(this, tr(\"另存为\"), QDir::homePath());\n if (fn.isEmpty()) return false;\n return saveToFile(fn);\n}"
     },
     {
       "id": "qt-statusbar-sender",
@@ -781,15 +796,19 @@
       ],
       "summary": "状态栏不只能放文字：QStatusBar::addWidget 可以放入 QLabel 等控件显示程序状态（如当前编码）。多个动作共用一个槽时用 sender() 区分来源，编码菜单的 UTF-8/GB18030 共用 setCoder 就是这一套。",
       "points": [
-        "statusBar()->addWidget(label) 把控件放进状态栏左侧，状态变化时 setText 刷新，和指示器高亮、windowModified 星号是同一类状态同步",
-        "共用槽里 sender() 返回发信号的对象，转换必须带检查：qobject_cast<QAction*>(sender()) 后判空",
-        "单选类动作（编码、视图模式）应设 checkable 并放进 QActionGroup，菜单上能看出当前选了哪个，不只靠状态栏文字"
+        "原理：QStatusBar::addWidget 放控件显示程序状态（当前编码、行列号），addPermanentWidget 放右侧常驻；状态变化时 setText 刷新",
+        "共用槽分发两法：sender() 问来源（须 qobject_cast 判空）或 connect 时 Lambda 捕获参数；后者类型安全、不用强转，一般更推荐",
+        "单选动作用 QActionGroup：动作 setCheckable(true) 进组互斥，编码名存 setData(\"GB18030\")，组的 triggered 带被点动作",
+        "槽里 code = act->data().toString()，同步状态栏文字并对当前文档 setCodecName(code)",
+        "切换文档时按文档 codecName setChecked 同步勾选（setChecked 不发 triggered，不会误触发重解码）",
+        "验证：点 GB18030 菜单打勾、状态栏变、文档重读；切回 UTF-8 文档勾选自动跟回"
       ],
       "pitfalls": [
-        "sender 用 C 风格强转 (QAction*)：无检查，槽被直接调用时 sender() 为 nullptr 还会崩",
-        "状态只显示在状态栏、菜单动作不打勾：用户打开编码菜单看不出当前编码"
+        "sender 用 C 强转 (QAction*)：无检查，槽被直接调用时 sender() 为 nullptr 还会崩",
+        "编码动作没设 checkable：菜单看不出当前选了哪个，只靠状态栏",
+        "编码名取 action->text()：显示文字改了或被翻译就对不上 codec 名"
       ],
-      "example": "auto *act = qobject_cast<QAction*>(sender());\nif (!act) return;\ncode = act->data().toString();\nstatusLabel->setText(\"当前编码：\" + code);"
+      "example": "codecGroup = new QActionGroup(this);\nui->actionUTF_8->setCheckable(true);\nui->actionGB2312->setCheckable(true);\nui->actionUTF_8->setData(\"UTF-8\");\nui->actionGB2312->setData(\"GB18030\");\ncodecGroup->addAction(ui->actionUTF_8);\ncodecGroup->addAction(ui->actionGB2312);\nconnect(codecGroup, &QActionGroup::triggered, this, [this](QAction *act){\n code = act->data().toString();\n statusLabel->setText(tr(\"当前编码：\") + code);\n if (auto *e = activeEdit()) e->setCodecName(code);\n});"
     },
     {
       "id": "qt-event-layers",
@@ -802,16 +821,17 @@
       ],
       "summary": "Qt 事件从 QApplication 分发到目标对象，控制点有四层：QApplication::notify（全局）、对象的 event()（总入口）、事件过滤器 eventFilter（目标之前拦截）、具体事件处理函数如 mousePressEvent/keyPressEvent（分项处理）。越靠前控制越粗，越靠后越细。",
       "points": [
-        "event() 是对象的总入口，默认实现按事件类型分发到具体处理函数；重写 event() 时不处理的事件必须 return 基类的 event()，否则分发被截断",
-        "event() 返回 true 表示事件已处理、不再继续；返回 false 表示未处理、继续传播",
-        "Close 事件在 event() 里处理时用 accept()/ignore() 决定窗口关不关",
-        "每个事件都 qDebug 会刷屏：鼠标移动、绘制、定时器都是事件，调试时按 type 过滤"
+        "原理四层由粗到细：QApplication::notify（全局）→ 事件过滤器 → event() 总入口 → 具体处理函数（paintEvent/mousePressEvent/keyPressEvent/closeEvent）",
+        "event() 默认实现按类型分发到具体处理函数；返回 true 表示已处理停止分发，返回 false 继续传播（控件事件还会传给父控件）",
+        "accept()/ignore() 与返回值是两套标记：Close 事件 accept 允许关、ignore 阻止；鼠标键盘 ignore 表示传给父控件",
+        "重写 event() 只处理关心的类型，其余 return QWidget::event(event) 交回基类；多数场景直接写具体处理函数更清楚",
+        "验证：改后窗口能重绘、按钮能点、按键有反应；改前无条件 return true 时绘制与交互失效"
       ],
       "pitfalls": [
-        "event() 无条件 return true 且不调基类：绘制、鼠标、键盘的默认分发全被吞，窗口行为异常",
-        "在 event() 里处理完 Close 后忘记 return 基类处理其余事件"
+        "event() 无条件 return true 且不调基类：分发被截断，paintEvent/mousePressEvent 永不调用",
+        "每事件 qDebug 刷屏：鼠标移动、绘制、定时器都是事件，调试按 type 过滤"
       ],
-      "example": "bool Widget::event(QEvent *event)\n{\n    if (event->type() == QEvent::Close) {\n        event->accept();\n        return true;\n    }\n    return QWidget::event(event);   // 其余事件交回基类分发\n}"
+      "example": "bool Widget::event(QEvent *event)\n{\n if (event->type() == QEvent::Close) { event->accept(); return true;}\n return QWidget::event(event);\n}"
     },
     {
       "id": "qt-event-filter",
@@ -824,16 +844,18 @@
       ],
       "summary": "事件过滤器让一个对象在事件到达目标之前先看一眼：watched->installEventFilter(filter) 后，目标的每个事件先过 filter 的 eventFilter。返回 true 表示拦截、事件不再送达目标；返回 false 表示放行。常用于父控件监视子控件、全局快捷键。",
       "points": [
-        "过滤器只监视被安装的那个对象（watched），obj 参数就是它；给父对象装过滤器并不能自动监视子控件，要逐个子控件 installEventFilter",
-        "自己给自己装过滤器与重写 event() 功能重叠，二选一即可；过滤器的典型用法是监视别的控件",
-        "installEventFilter 放构造函数里，show() 之后再装会漏掉之前的事件",
-        "eventFilter 里先判 obj 与 type 再转换事件指针，如 KeyPress 时 static_cast<QKeyEvent*>，类型已验证所以安全"
+        "原理：watched->installEventFilter(filter) 后 watched 的事件先过 filter 的 eventFilter；返回 true 拦截、false 放行；多过滤器后装先执行",
+        "过滤器只监视被安装的那一个对象，obj 即它；监视子控件要逐个 install，父控件装过滤器收不到子控件事件（除非子控件 ignore 后向父传播）",
+        "构造函数里 install，show() 后装会漏掉之前的事件；自己装自己与重写 event() 重叠，二选一",
+        "先判 obj 与 type 再 static_cast 具体事件；不需要的事件 return 基类 eventFilter 放行，别吞 Tab 等默认行为",
+        "组合点击在 mousePressEvent 判 modifiers：Alt+左键、Ctrl+左键；键盘输入可用过滤器收数字键",
+        "验证：输入框按数字能输入、字母被拦；Alt+左键重来、Ctrl+左键关闭、普通点击不受影响"
       ],
       "pitfalls": [
-        "过滤器里 obj 恒等于被监视对象，写 obj!=this 的分支永远走不到",
-        "KeyPress 全部 return true：Tab 切换焦点等默认键盘行为也被吞，练习可以、正式界面要放行不需要的键"
+        "obj 恒等于被监视对象，写 obj!=this 分支永远走不到（死代码）",
+        "KeyPress 全部 return true：Tab 切换焦点等默认行为被吞"
       ],
-      "example": "bool Widget::eventFilter(QObject *obj, QEvent *event)\n{\n    if (event->type() == QEvent::KeyPress) {\n        auto *ke = static_cast<QKeyEvent*>(event);\n        if (ke->key() == Qt::Key_Q) { close(); return true; }\n    }\n    return QWidget::eventFilter(obj, event);\n}"
+      "example": "bool Widget::eventFilter(QObject *obj, QEvent *event)\n{\n if (obj == ui->lineEdit && event->type() == QEvent::KeyPress) {\n auto *ke = static_cast<QKeyEvent*>(event);\n if (ke->key() >= Qt::Key_0 && ke->key() <= Qt::Key_9) {\n inputDigit(ke->key() - Qt::Key_0);\n return true;\n}\n}\n return QWidget::eventFilter(obj, event);\n}\nvoid Widget::mousePressEvent(QMouseEvent *event)\n{\n if (event->button() == Qt::LeftButton) {\n if (event->modifiers() & Qt::AltModifier) restartGame();\n else if (event->modifiers() & Qt::ControlModifier) close();\n}\n QWidget::mousePressEvent(event);\n}"
     },
     {
       "id": "qt-key-event",
@@ -846,16 +868,17 @@
       ],
       "summary": "键盘事件 QKeyEvent 提供三个常用量：key() 是键码（Qt::Key_Q 这类枚举，判断功能键用它）、text() 是实际输入的字符（考虑大小写与输入法）、modifiers() 是 Ctrl/Alt/Shift 等修饰键状态。Alt+点击、Ctrl+点击这类组合操作靠 modifiers() 与鼠标事件配合判断。",
       "points": [
-        "判断按了哪个功能键用 key() 与 Qt::Key_* 比较，不要用字符字面量 'Q' 硬比",
-        "text() 适合取用户输入的字符，如猜数字游戏里按数字键输入；key() 适合判断 Esc、方向键、F1 等",
-        "modifiers() 返回 Qt::KeyboardModifiers 标志位，用 & 判断：if (ke->modifiers() & Qt::ControlModifier)",
-        "键盘事件先到焦点控件，窗口想全局响应按键要保证焦点或用事件过滤器/快捷键 QShortcut"
+        "key() 是 Qt::Key_* 键码判功能键；text() 是输入字符（Shift+A 时 key 仍 Key_A、text 为 \"A\"）；modifiers() 是修饰键标志位用 & 判断",
+        "键盘事件发给焦点控件；长按产生重复 KeyPress，isAutoRepeat() 可区分；全局快捷键用 QShortcut 或事件过滤器",
+        "keyPressEvent 里先判组合键与数字范围，处理完 return，其余交回基类保 Tab 等默认行为；不用字符字面量 'Q' 比键码",
+        "接法选择：单个控件按键写 keyPressEvent；监视子控件用 eventFilter；全窗口快捷键用 QShortcut",
+        "验证：数字、退格、Ctrl+Q 生效；焦点切换后按键去向符合预期"
       ],
       "pitfalls": [
-        "用 key()=='Q'：字符字面量数值恰好等于 Qt::Key_Q 才能碰巧工作，换键就错",
-        "只处理 KeyPress 不处理焦点：控件没焦点时按键事件根本不到"
+        "key()=='Q' 靠数值碰巧等于 Qt::Key_Q，换键就错",
+        "控件没焦点时按键事件不到：窗口级按键要保证焦点或用过滤器/QShortcut"
       ],
-      "example": "if (ke->key() == Qt::Key_Q) close();\nif ((ke->modifiers() & Qt::AltModifier) && ke->key() == Qt::Key_R) restart();"
+      "example": "void Widget::keyPressEvent(QKeyEvent *event)\n{\n if (event->key() == Qt::Key_Q && (event->modifiers() & Qt::ControlModifier)) { close(); return;}\n if (event->key() >= Qt::Key_0 && event->key() <= Qt::Key_9) { inputDigit(event->key() - Qt::Key_0); return;}\n if (event->key() == Qt::Key_Backspace) { eraseDigit(); return;}\n QWidget::keyPressEvent(event);\n}"
     },
     {
       "id": "qt-checked-casts",
@@ -869,16 +892,44 @@
       ],
       "summary": "12 月 17 日代码里强转出现分化：旧代码的 reinterpret_cast 与 C 强转还在，但新代码开始用带检查的转换——dynamic_cast 找主窗口并判空、事件先判 type 再 static_cast。转换安全三档：qobject_cast 靠元对象系统检查（Qt 对象首选）、dynamic_cast 靠 RTTI 检查（多态类）、static_cast 只在类型已被其他条件验证时安全。",
       "points": [
-        "qobject_cast<T*>(obj)：类型不符返回 nullptr，QObject 体系里转换 sender()、widget() 的首选，转换后判空",
-        "dynamic_cast<T*>(obj)：多态类可用，失败返回 nullptr；找主窗口这类场景能用，但 Qt 代码更惯用 qobject_cast",
-        "static_cast 只在类型已被验证时安全：如先判 event->type()==KeyPress 再 static_cast<QKeyEvent*>，验证在前、转换在后",
-        "reinterpret_cast 与 C 强转不做任何检查：对象类型不符时得到假指针，后续使用是未定义行为"
+        "qobject_cast 靠元对象系统运行时检查、失败返回 nullptr，QObject 转换首选（要求 Q_OBJECT）；dynamic_cast 靠 RTTI 检查多态类",
+        "static_cast 无运行时检查，只在类型已被验证时安全：先判 event->type()==KeyPress 再 static_cast<QKeyEvent*>",
+        "reinterpret_cast 与 C 强转无检查，类型不符得到假指针是未定义行为；sender() 被直接调用时为 nullptr，转换后必须判空",
+        "QObject* 之间 qobject_cast+判空；QEvent* 先判 type 再 static_cast；找主窗口优先 qobject_cast 不依赖 RTTI",
+        "12 月 17 日进展：dynamic_cast 判空与判 type 后 static_cast 两处达标；reinterpret_cast 两处与 sender C 强转一处待改",
+        "验证：子窗口换成非 TextEdit 点保存不崩；直接调用 setCoder（sender 为空）不崩"
       ],
       "pitfalls": [
-        "setCoder 里 (QAction*)sender() 仍是无检查强转：新代码带检查、旧习惯还没改完",
-        "dynamic_cast 判空了却不 break：多个主窗口时取最后一个，意图不清"
+        "setCoder 里 (QAction*)sender() 仍无检查：新代码带检查、旧习惯还没改完",
+        "dynamic_cast 判空后不 break：多个主窗口时取最后一个，意图不清"
       ],
-      "example": "auto *edit = qobject_cast<TextEdit*>(sub->widget());\nif (!edit) return;\n// 事件转换：先验证类型\nif (event->type() == QEvent::KeyPress) {\n    auto *ke = static_cast<QKeyEvent*>(event);\n}"
+      "example": "auto *edit = qobject_cast<TextEdit*>(sub->widget());\nif (!edit) return;\nauto *act = qobject_cast<QAction*>(sender());\nif (!act) return;\nif (event->type() == QEvent::KeyPress) {\n auto *ke = static_cast<QKeyEvent*>(event); // type 已验证，安全\n}"
+    },
+    {
+      "id": "qt-action-state-sync",
+      "subject": "Qt",
+      "chapter": "主窗口与动作",
+      "learnedAt": "2026-12-17",
+      "title": "动作可用状态同步：activeEdit 与 updateActions",
+      "tags": [
+        "多文档编辑器",
+        "状态同步"
+      ],
+      "summary": "编辑菜单每个动作都要先取当前活动文档，抽成 activeEdit() 后每个槽一行。菜单可用状态与程序状态同步分两层：切换文档时 subWindowActivated 触发 updateActions 统一刷，文档内部状态靠 QTextEdit 的 undoAvailable/redoAvailable/copyAvailable 信号实时驱动。切换文档必须断开旧文档信号，disconnect 接收者须与 connect 一致。",
+      "points": [
+        "activeEdit()：activeSubWindow() 判空后 qobject_cast<TextEdit*>(sub->widget())，保存/编辑槽统一 if (auto *e = activeEdit()) e->xxx()",
+        "编辑菜单转发：cut/copy/paste/selectAll/undo/redo 都是 QTextEdit 自带槽；清除用 textCursor().removeSelectedText() 删选区，不是 clear() 清空全文；另存转发 saveAsFile()",
+        "先在 Designer 把 actiondCopy 改名 actionCopy、把 actionUndo/actionRedo 互换的文字图标对调、把 actionCD 误配的 clear.png 改到 actionClear，再写 connect",
+        "updateActions 两层同步：hasDoc 决定保存/另存/关闭/粘贴/全选；undo/redo/copy/cut/clear 由当前文档信号驱动；currentEdit 用 QPointer 防悬空",
+        "disconnect 逐条对动作对象断开（与 connect 接收者一致），写 this 等于没断；编码勾选同步并入 updateActions 末尾",
+        "验证：无文档全灰；打字撤销亮；选字复制/清除亮；只在 A 打字切到 B 撤销为灰；关文档不崩"
+      ],
+      "pitfalls": [
+        "disconnect(currentEdit, nullptr, this, nullptr) 接收者写错：旧文档继续驱动菜单状态",
+        "currentEdit 用裸指针：文档销毁后 disconnect 碰已释放内存崩溃，改 QPointer",
+        "只设图标不 connect：菜单点了没反应；actionCD 图标被 clear.png 覆盖是现成 bug"
+      ],
+      "example": "TextEdit *MultEditor::activeEdit()\n{\n QMdiSubWindow *sub = ui->mdiArea->activeSubWindow();\n if (!sub) return nullptr;\n return qobject_cast<TextEdit*>(sub->widget());\n}\nconnect(ui->actionCopy, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->copy();});\nconnect(ui->actionClear, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->textCursor().removeSelectedText();});\nvoid MultEditor::updateActions()\n{\n TextEdit *e = activeEdit();\n bool hasDoc = (e!= nullptr);\n ui->actionSave->setEnabled(hasDoc);\n ui->actionPaste->setEnabled(hasDoc);\n if (currentEdit!= e) {\n if (currentEdit) {\n disconnect(currentEdit, &QTextEdit::undoAvailable, ui->actionUndo, &QAction::setEnabled);\n disconnect(currentEdit, &QTextEdit::copyAvailable, ui->actionCopy, &QAction::setEnabled);\n disconnect(currentEdit, &QTextEdit::copyAvailable, ui->actionClear, &QAction::setEnabled);\n}\n currentEdit = e;\n if (e) {\n connect(e, &QTextEdit::undoAvailable, ui->actionUndo, &QAction::setEnabled);\n connect(e, &QTextEdit::copyAvailable, ui->actionCopy, &QAction::setEnabled);\n connect(e, &QTextEdit::copyAvailable, ui->actionClear, &QAction::setEnabled);\n}\n}\n if (e) { if (e->codecName() == \"GB18030\") ui->actionGB2312->setChecked(true); else ui->actionUTF_8->setChecked(true);}\n}"
     }
   ],
   "quizzes": [
@@ -1420,6 +1471,28 @@
       "options": [],
       "answer": "qobject_cast 靠元对象系统做运行时检查，类型不符返回 nullptr，QObject 转换首选；dynamic_cast 靠 RTTI 检查多态类，失败返回 nullptr；static_cast 不做运行时检查，只在类型已被其他条件验证时安全；reinterpret_cast 完全无检查，类型不符得到假指针是未定义行为。事件指针先判 event->type()==KeyPress 已验证类型，之后 static_cast<QKeyEvent*> 安全。",
       "explanation": "考察四种转换的安全等级与各自适用条件。"
+    },
+    {
+      "id": "q-qt-disconnect-receiver",
+      "subject": "Qt",
+      "chapter": "主窗口与动作",
+      "learnedAt": "2026-12-17",
+      "type": "简答题",
+      "question": "切换文档时写 disconnect(currentEdit, nullptr, this, nullptr) 为什么断不掉旧文档对菜单动作的连接？正确写法是什么？",
+      "options": [],
+      "answer": "connect 时接收者是动作对象（如 ui->actionUndo），disconnect 的接收者写 this 匹配不到任何连接，等于没断开，旧文档的 undoAvailable 还会驱动菜单。正确写法逐条对动作对象断开：disconnect(currentEdit, &QTextEdit::undoAvailable, ui->actionUndo, &QAction::setEnabled)，其余信号同理；currentEdit 用 QPointer 防文档销毁后悬空。",
+      "explanation": "考察 disconnect 四参数须与 connect 对应，接收者写错是信号槽最常见的隐形坑。"
+    },
+    {
+      "id": "q-qt-activeedit-helper",
+      "subject": "Qt",
+      "chapter": "主窗口与动作",
+      "learnedAt": "2026-12-17",
+      "type": "简答题",
+      "question": "多文档编辑器的保存、复制、撤销等槽为什么要先抽 activeEdit()？它里面要做哪两个判空？",
+      "options": [],
+      "answer": "每个槽都要先取当前活动文档，抽成 activeEdit() 后每槽一行、判空只写一处。判空一：activeSubWindow() 无文档时为 nullptr；判空二：widget() 用 qobject_cast<TextEdit*> 转换并判空，类型不符返回 nullptr 直接返回，避免 reinterpret_cast 无检查强转。",
+      "explanation": "考察重复动作抽小函数与转换安全。"
     }
   ],
   "code": [
@@ -1539,10 +1612,10 @@
       "chapter": "主窗口与动作",
       "learnedAt": "2026-12-17",
       "title": "编辑菜单接通与 activeEdit 抽取改错",
-      "description": "12 月 17 日版给编辑菜单动作设了图标但没有 connect，点了没反应；保存槽还用 reinterpret_cast 取文档。把编辑菜单接通并抽出 activeEdit()。",
+      "description": "12 月 17 日版给编辑菜单动作设了图标但没有 connect，点了没反应；保存槽还用 reinterpret_cast 取文档，.ui 里复制动作叫 actiondCopy、层叠图标被 clear.png 覆盖。先改名修图标，再把编辑菜单（含清除）接通并抽出 activeEdit()。",
       "starter": "// 构造里只有图标，没有 connect\nui->actionUndo->setIcon(QIcon(\":/icons/edit_redo.png\"));\nui->actionCut->setIcon(QIcon(\":/icons/cut.png\"));\n// ...\nvoid MultEditor::saveFile()\n{\n    QMdiSubWindow *sub = ui->mdiArea->activeSubWindow();\n    if (sub) {\n        TextEdit *edit = reinterpret_cast<TextEdit*>(sub->widget());\n        edit->saveFile();\n    }\n}",
-      "solution": "// 先抽取当前文档的统一入口\nTextEdit *MultEditor::activeEdit()\n{\n    QMdiSubWindow *sub = ui->mdiArea->activeSubWindow();\n    if (!sub) return nullptr;\n    return qobject_cast<TextEdit*>(sub->widget());\n}\n// 编辑菜单转发给活动文档\nconnect(ui->actionCut, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->cut(); });\nconnect(ui->actionCopy, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->copy(); });\nconnect(ui->actionPaste, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->paste(); });\nconnect(ui->actionSelectALL, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->selectAll(); });\nconnect(ui->actionUndo, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->undo(); });\nconnect(ui->actionRedo, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->redo(); });\nconnect(ui->actionSaveAs, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->saveAsFile(); });\nvoid MultEditor::saveFile() { if (auto *e = activeEdit()) e->saveFile(); }",
-      "explanation": "QTextEdit 自带 cut/copy/paste/undo/redo/selectAll 槽，主窗口只需先取活动文档再转发；activeEdit 抽出后每个槽一行，且 qobject_cast 判空兜住无文档与类型不符。注意 actionUndo/actionRedo 的显示文字与图标互换，接通前先在 .ui 里对调回来。"
+      "solution": "// 先在 Designer 把 actiondCopy 改名 actionCopy（未 connect，改名零成本）；\n// 把 actionCD 误配的 clear.png 改到 actionClear；对调 actionUndo/actionRedo 的文字与图标\nTextEdit *MultEditor::activeEdit()\n{\n QMdiSubWindow *sub = ui->mdiArea->activeSubWindow();\n if (!sub) return nullptr;\n return qobject_cast<TextEdit*>(sub->widget());\n}\nconnect(ui->actionCut, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->cut();});\nconnect(ui->actionCopy, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->copy();});\nconnect(ui->actionPaste, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->paste();});\nconnect(ui->actionSelectALL, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->selectAll();});\nconnect(ui->actionUndo, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->undo();});\nconnect(ui->actionRedo, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->redo();});\nconnect(ui->actionClear, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->textCursor().removeSelectedText();});\nconnect(ui->actionSaveAs, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->saveAsFile();});\nvoid MultEditor::saveFile() { if (auto *e = activeEdit()) e->saveFile();}",
+      "explanation": "QTextEdit 自带 cut/copy/paste/undo/redo/selectAll 槽，主窗口先取活动文档再转发；清除是删选区用 removeSelectedText，不是 clear() 清空全文。activeEdit 抽出后每槽一行，qobject_cast 判空兜住无文档与类型不符。"
     },
     {
       "id": "code-qt-translator-path",
