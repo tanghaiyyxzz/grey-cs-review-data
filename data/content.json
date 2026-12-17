@@ -1,1193 +1,1581 @@
 {
- "version": 5,
- "knowledge": [
-  {
-   "id": "qt-project-structure",
-   "subject": "Qt",
-   "chapter": "工程与文件组织",
-   "learnedAt": "2026-12-11",
-   "title": "主从导航结构与三文件一套",
-   "tags": [],
-   "summary": "主窗体 EmpManagerSystemWidget 左侧按钮组导航，右侧 QStackedWidget 切换子页面；每个窗口类由 .h 声明、.cpp 实现、.ui 界面三件套组成。",
-   "points": [
-    "子页面：SysResetWidget（重置系统）、DeptWidget（部门）、AreaWidget（区域）、EmpWidget（员工）",
-    "ui_xxx.h 由 Designer 的 .ui 文件经 uic 生成，不要手动改",
-    ".pro 文件的 SOURCES/HEADERS/FORMS 必须登记每个模块，漏登记会链接报错",
-    ".pro.user 是本机 Qt Creator 配置，不进仓库、不发给别人"
-   ],
-   "pitfalls": [
-    "新建窗口类后忘记在 .pro 里登记，编译能过但链接失败"
-   ],
-   "example": "SOURCES += deptwidget.cpp empwidget.cpp\nHEADERS += deptwidget.h empwidget.h\nFORMS   += deptwidget.ui empwidget.ui"
-  },
-  {
-   "id": "qt-meta-object",
-   "subject": "Qt",
-   "chapter": "元对象系统",
-   "learnedAt": "2026-12-11",
-   "title": "Q_OBJECT 宏与 moc",
-   "tags": [],
-   "summary": "类里写 Q_OBJECT 宏，moc 工具生成元对象代码，信号槽、sender() 等机制才能工作。",
-   "points": [
-    "信号本质是成员函数，emit 只是空宏，手动调用信号也能触发槽",
-    "sender() 在槽函数里取得触发信号的对象，返回 QObject*，需要转换类型",
-    "普通成员函数就能当槽函数，不必写在 private slots: 区（新式 connect 下）"
-   ],
-   "pitfalls": [
-    "加了 Q_OBJECT 却没重新运行 qmake，moc 没处理新类，会报 vtable 相关链接错误",
-    "sender() 返回 QObject*，用 reinterpret_cast 强转没有类型检查，推荐 qobject_cast"
-   ],
-   "example": "QPushButton *btn = qobject_cast<QPushButton*>(sender());"
-  },
-  {
-   "id": "qt-ui-separation",
-   "subject": "Qt",
-   "chapter": "UI 与代码分离",
-   "learnedAt": "2026-12-11",
-   "title": "ui 三件套：new、setupUi、delete",
-   "tags": [],
-   "summary": "Ui 类前置声明在头文件，构造时 new 并 setupUi(this) 装界面，析构时 delete ui。",
-   "points": [
-    "namespace Ui 前置声明 + QT_BEGIN_NAMESPACE 包裹，避免头文件互相包含",
-    "ui_xxx.h 只在 .cpp 里 include，降低编译依赖，改界面不用重编所有文件",
-    "靠 objectName 访问控件，如 ui->btnExit、ui->rightMainStackWidget"
-   ],
-   "pitfalls": [
-    "在头文件里 include ui_xxx.h 会拖慢编译并可能循环包含",
-    "setupUi 之前访问 ui->控件会崩溃，connect 必须写在 setupUi 之后"
-   ],
-   "example": "ui = new Ui::DeptWidget;\nui->setupUi(this);\n// 析构：delete ui;"
-  },
-  {
-   "id": "qt-class-design",
-   "subject": "Qt",
-   "chapter": "类设计基础",
-   "learnedAt": "2026-12-11",
-   "title": "窗口类的标准写法",
-   "tags": [],
-   "summary": "窗口类统一继承 QWidget，构造带 parent 参数并传给基类，explicit 防隐式转换，头文件加卫士。",
-   "points": [
-    "构造函数 QWidget *parent = nullptr，初始化列表里 QWidget(parent) 接入对象树",
-    "explicit 防止单参构造被当作隐式类型转换",
-    "头文件卫士 #ifndef/#define/#endif 防重复包含"
-   ],
-   "pitfalls": [
-    "忘记把 parent 传给基类，对象树断裂，可能内存泄漏或提前销毁"
-   ],
-   "example": "explicit DeptWidget(QWidget *parent = nullptr);"
-  },
-  {
-   "id": "qt-signals-slots",
-   "subject": "Qt",
-   "chapter": "信号与槽",
-   "learnedAt": "2026-12-11",
-   "title": "connect 新式语法",
-   "tags": [],
-   "summary": "connect(发送者, &类::信号, 接收者, &类::槽)，编译期检查签名，优于旧式 SIGNAL/SLOT 字符串。",
-   "points": [
-    "一对一：btnExit 的 clicked 连到 closeWidget",
-    "Lambda 也能作槽，用 [this] 捕获当前对象",
-    "接收者析构后连接自动断开，不会调用到已销毁对象"
-   ],
-   "pitfalls": [
-    "旧式 SIGNAL/SLOT 写错只在运行时警告，新式语法编译期就报错",
-    "同一个信号重复 connect 会导致槽被调用多次"
-   ],
-   "example": "connect(ui->btnExit, &QPushButton::clicked, this, &EmpManagerSystemWidget::closeWidget);"
-  },
-  {
-   "id": "qt-multi-to-one",
-   "subject": "Qt",
-   "chapter": "信号与槽",
-   "learnedAt": "2026-12-11",
-   "title": "多对一：共用槽函数靠 sender 分流",
-   "tags": [],
-   "summary": "四个导航按钮共用 openRightWidget，槽里用 sender() 判断是哪个按钮，再 switch 分发。",
-   "points": [
-    "btnToIndex 把按钮映射到编号 1~4，switch 按编号创建对应页面",
-    "好处：导航逻辑集中一处，加新页面只加一个 case 和一条映射"
-   ],
-   "pitfalls": [
-    "QMap 的 [] 在键不存在时插入默认值 0，新按钮忘登记会静默无反应，推荐 value(key,-1)",
-    "sender() 只在槽被信号触发时有效，直接调用槽函数时 sender() 为 nullptr"
-   ],
-   "example": "auto *btn = qobject_cast<QPushButton*>(sender());\nswitch (btnToIndex.value(btn, -1)) { /* ... */ }"
-  },
-  {
-   "id": "qt-stacked-widget",
-   "subject": "Qt",
-   "chapter": "常用控件",
-   "learnedAt": "2026-12-11",
-   "title": "QStackedWidget 页面切换",
-   "tags": [],
-   "summary": "addWidget 把页面加入栈，setCurrentWidget 切换显示，栈统一管理各页的显示隐藏。",
-   "points": [
-    "页面只需创建一次并入栈，之后只切换",
-    "addWidget 会把控件的父对象改为栈本身（reparent）",
-    "不需要手动 show()/hide() 每个页面"
-   ],
-   "pitfalls": [
-    "只 new 页面再 show() 而不 addWidget，页面不受栈布局管理且会重复叠加",
-    "Designer 里预置的空白 page 会留在栈里，注意清理"
-   ],
-   "example": "stack->addWidget(page);\nstack->setCurrentWidget(page);"
-  },
-  {
-   "id": "qt-textedit-log",
-   "subject": "Qt",
-   "chapter": "常用控件",
-   "learnedAt": "2026-12-11",
-   "title": "QTextEdit 显示日志",
-   "tags": [],
-   "summary": "QTextEdit 用 append 追加日志、clear 清空，支持 HTML 可做彩色提示。",
-   "points": [
-    "append 自动换行并滚动到末尾，适合运行日志",
-    "用 HTML 标签如 <font color=red> 区分成功/失败信息"
-   ],
-   "pitfalls": [
-    "频繁 append 大量日志会卡顿，批量输出时考虑先拼字符串"
-   ],
-   "example": "ui->textEdit->append(\"<font color=green>执行成功</font>\");"
-  },
-  {
-   "id": "qt-qmap",
-   "subject": "Qt",
-   "chapter": "容器与字符串",
-   "learnedAt": "2026-12-11",
-   "title": "QMap 映射与懒加载判空",
-   "tags": [],
-   "summary": "QMap<QPushButton*, QWidget*> 存按钮到页面的映射，指针先置 nullptr 表示未创建，首次点击才 new。",
-   "points": [
-    "QMap<QPushButton*, int> 存按钮到编号，供 switch 分发",
-    "用 == nullptr 判断页面是否已创建，实现懒加载",
-    "QString 用 length()==0 或 isEmpty() 判空，+ 直接拼接；QDir::homePath() 取主目录"
-   ],
-   "pitfalls": [
-    "QMap::operator[] 查不存在的键会插入默认值，纯查询应用 value() 或 contains()"
-   ],
-   "example": "if (btnToWidgets[btn] == nullptr) { /* 首次创建 */ }"
-  },
-  {
-   "id": "qt-object-tree",
-   "subject": "Qt",
-   "chapter": "对象树与内存管理",
-   "learnedAt": "2026-12-11",
-   "title": "父对象拥有所有权",
-   "tags": [],
-   "summary": "传了 parent 的对象由父对象负责销毁，子页面不用手动 delete，只 delete 自己的 ui。",
-   "points": [
-    "addWidget 隐式 reparent，页面归栈所有",
-    "懒加载的副作用：页面只创建一次，状态（输入内容、滚动位置）被保留",
-    "没有父对象的顶层窗口要自己管理生命周期"
-   ],
-   "pitfalls": [
-    "把栈里的页面手动 delete 后，QMap 里还留着悬空指针，再点按钮会崩溃",
-    "父对象写错（如写成按钮自己）虽被 addWidget 纠正，但属于应改掉的不一致"
-   ],
-   "example": "auto *page = new DeptWidget(ui->rightMainStackWidget);"
-  },
-  {
-   "id": "qt-sql-connect",
-   "subject": "Qt",
-   "chapter": "QtSql 数据库",
-   "learnedAt": "2026-12-11",
-   "title": "连接 MySQL 与错误处理",
-   "tags": [],
-   "summary": "QSqlDatabase::addDatabase 指定 QMYSQL 驱动，设置账号密码库名，open() 返回 bool，失败用 lastError().text() 看原因。12月14日版已抽到全局 MysqlOpen::initSQLDB，在 main 里统一初始化。",
-   "points": [
-    "头文件：QSqlDatabase / QSqlQuery / QSqlError；.pro 里加 QT += sql",
-    "isOpen() 判断连接状态，避免重复 open",
-    "query.lastError().type() 与 QSqlError::NoError 比较判断执行成败",
-    "全局只建一次连接，各窗口共用同一个 db，不要每个窗口各 addDatabase"
-   ],
-   "pitfalls": [
-    "db.exec(整段脚本) 一次只能执行一条 SQL，多条语句要按分号拆开逐条执行",
-    "密码写死在代码里不安全，练习可接受，正式项目应放配置；公开仓库摘录必须脱敏",
-    "连接初始化失败时 main 不 show 窗口却仍 exec()，程序会无窗口空转，应直接退出或报错"
-   ],
-   "example": "bool MysqlOpen::initSQLDB(QSqlDatabase &db) {\n    db = QSqlDatabase::addDatabase(\"QMYSQL\");\n    db.setUserName(\"root\"); db.setPassword(\"******\");\n    db.setDatabaseName(\"test1211\");\n    return db.open();\n}"
-  },
-  {
-   "id": "qt-file-dialog",
-   "subject": "Qt",
-   "chapter": "文件与对话框",
-   "learnedAt": "2026-12-11",
-   "title": "QFile 与 QFileDialog 读 SQL 脚本",
-   "tags": [],
-   "summary": "QFileDialog::getOpenFileName 选文件，QFile 以 ReadOnly|Text 打开，readAll 读全文。",
-   "points": [
-    "getOpenFileName(父窗口, 标题, 起始目录, 过滤器)，取消时返回空串，必须判空",
-    "file.open(QIODevice::ReadOnly | QIODevice::Text) 是标志位或运算",
-    "qDebug() 输出调试信息，需 include <QDebug>"
-   ],
-   "pitfalls": [
-    "不判空就打开文件，用户点取消会报错；判空要在打日志之前",
-    "file.open 后忘记 close()，第二次执行时 open 失败且无提示",
-    "脚本原样 append 进 QTextEdit 会被当 HTML 解析，含 < > 显示异常，应转义",
-    "脚本文件编码与数据库字符集不一致会导致中文乱码"
-   ],
-   "example": "QString path = QFileDialog::getOpenFileName(this, \"选择脚本\", QDir::homePath(), \"SQL (*.sql)\");\nif (path.isEmpty()) return;"
-  },
-  {
-   "id": "qt-mvc-table",
-   "subject": "Qt",
-   "chapter": "模型与视图",
-   "learnedAt": "2026-12-14",
-   "title": "MVC：QSqlTableModel + QTableView",
-   "tags": [],
-   "summary": "Model 管数据（QSqlTableModel 连数据库表），View 管显示（QTableView），中间的业务转换写在重写的 Model 函数里。",
-   "points": [
-    "model->setTable(\"emp\") 绑定表，model->select() 查询刷新",
-    "tableView->setModel(model) 把模型挂到视图，视图自动显示数据",
-    "setHeaderData 设置列标题（序号/姓名/身份证号/部门/性别/区域/详细地址/工资）",
-    "setEditStrategy(OnManualSubmit)：编辑先缓存，submitAll() 才写回数据库"
-   ],
-   "pitfalls": [
-    "OnManualSubmit 下改了单元格不点提交，数据库不会变；submitAll 失败要看 lastError",
-    "没有 revertAll 按钮时，改错了只能刷新重来"
-   ],
-   "example": "model = new EmpController(this, db);\nmodel->setTable(\"emp\");\nui->tableView->setModel(model);\nmodel->setEditStrategy(QSqlTableModel::OnManualSubmit);"
-  },
-  {
-   "id": "qt-controller-mapping",
-   "subject": "Qt",
-   "chapter": "模型与视图",
-   "learnedAt": "2026-12-14",
-   "title": "重写 data/setData 做部门 id↔名称映射",
-   "tags": [],
-   "summary": "EmpController 继承 QSqlTableModel：第 3 列显示时把 dept_id 转成部门名，编辑保存时把部门名转回 id。",
-   "points": [
-    "data(idx, DisplayRole)：列为部门列时查映射表返回名称，其余走基类",
-    "setData：把用户选的部门名查 deptName2Id 转成 id 再调基类 setData",
-    "映射表用 QMap<int,QString> 与 QMap<QString,int> 双向存"
-   ],
-   "pitfalls": [
-    "data() 里每次都重新查数据库建映射表，表格每个单元格显示都触发，性能差且 qDebug 刷屏；映射应缓存、部门变化时再刷新",
-    "deptName2Id[name] 在名称不存在时插入 0，会把部门写成 0，应 value(name,-1) 并拒绝保存",
-    "data() 是 const 函数，改全局映射表属于副作用，设计上应把缓存刷新移出 data()"
-   ],
-   "example": "QVariant EmpController::data(const QModelIndex &idx, int role) const {\n    if (idx.column() == 3 && role == Qt::DisplayRole)\n        return deptId2Text.value(QSqlTableModel::data(idx, role).toInt());\n    return QSqlTableModel::data(idx, role);\n}"
-  },
-  {
-   "id": "qt-delegate",
-   "subject": "Qt",
-   "chapter": "模型与视图",
-   "learnedAt": "2026-12-14",
-   "title": "委托 Delegate：下拉框编辑与只读列",
-   "tags": [],
-   "summary": "setItemDelegateForColumn 给某列指定编辑器：性别列、部门列用 QComboBox 下拉，序号列返回空编辑器实现只读。",
-   "points": [
-    "重写 createEditor 返回 QComboBox 并 addItems 填充选项",
-    "部门下拉的选项来自 dept 表查询（value(1) 取部门名）",
-    "ReadOnlyDelegate 的 createEditor 返回 nullptr，该列不可编辑"
-   ],
-   "pitfalls": [
-    "只写 createEditor 不写 setEditorData，编辑器初始值可能不是当前单元格的值",
-    "返回 NULL 是旧写法，现代 C++ 用 nullptr"
-   ],
-   "example": "QWidget *createEditor(...) const override {\n    QComboBox *cbx = new QComboBox(parent);\n    cbx->addItems({\"男\", \"女\"});\n    return cbx;\n}"
-  },
-  {
-   "id": "qt-crud-rows",
-   "subject": "Qt",
-   "chapter": "模型与视图",
-   "learnedAt": "2026-12-14",
-   "title": "新增与删除行：insertRecord 与 removeRow",
-   "tags": [],
-   "summary": "新增用 insertRecord(0, 空记录) 插一行再编辑；删除先用 selectionModel 取选中行，QSet 去重后逐行 removeRow，最后 submitAll。",
-   "points": [
-    "QItemSelectionModel::selectedIndexes() 取所有选中单元格，一行多列会重复，用 QSet<int> 按行去重",
-    "没选中就点删除要先提示并 return",
-    "删除后手动触发提交和刷新"
-   ],
-   "pitfalls": [
-    "多行删除时 removeRow 会让后面的行号前移，按原行号从小到大删会删错行，应按行号从大到小删",
-    "insertRecord 插入的空行若必填字段没填，submitAll 会失败，要看 lastError 提示用户"
-   ],
-   "example": "QSet<int> rows;\nfor (auto &i : selectionModel->selectedIndexes()) rows.insert(i.row());\n// 按行号从大到小 removeRow"
-  },
-  {
-   "id": "qt-global-db",
-   "subject": "Qt",
-   "chapter": "工程与文件组织",
-   "learnedAt": "2026-12-14",
-   "title": "全局数据库连接与内联变量",
-   "tags": [],
-   "summary": "12月14日版把 db 抽成全局内联变量，MysqlOpen::initSQLDB 在 main 里统一初始化，各窗口共用一个连接。",
-   "points": [
-    "C++17 内联变量：头文件里 inline QSqlDatabase db; 多次包含不重定义，省去 extern 声明",
-    "类内 inline static 成员可直接初始化，传统 static 必须类外定义",
-    "连接只建一次，窗口里只判 isOpen，断开才重连"
-   ],
-   "pitfalls": [
-    "内联变量需要 C++17，.pro 里 CONFIG 要写 c++17，写 c++11 编译不过",
-    "全局 db 在 addDatabase 赋值前是无效连接，使用前必须确认已初始化",
-    "main 里连接失败不 show 窗口却继续 exec()，程序无窗口空转，应 return 1 退出"
-   ],
-   "example": "inline QSqlDatabase db;  // global.h，C++17\nif (!MysqlOpen::initSQLDB(db)) return 1;"
-  },
-  {
-   "id": "qt-layouts",
-   "subject": "Qt",
-   "chapter": "布局管理",
-   "learnedAt": "2026-12-15",
-   "title": "盒布局与网格布局嵌套",
-   "tags": [],
-   "summary": "QHBoxLayout 左右排列、QVBoxLayout 上下排列、QGridLayout 按行列放控件；addLayout 把子布局嵌进父布局，布局接管控件几何。",
-   "points": [
-    "网格位置：行 = index/列数，列 = index%列数",
-    "addWidget 加控件，addLayout 加子布局，addStretch 占满空白",
-    "布局会随窗口缩放自动调整控件大小位置，不用手写坐标"
-   ],
-   "pitfalls": [
-    "同一个布局指针 new 两次，第一个没父对象也没释放会泄漏",
-    "布局没装进窗口（没传 this、没 addLayout）时靠 setGeometry 手动定位，窗口尺寸变化就错位"
-   ],
-   "example": "mainLayout = new QHBoxLayout(this);\nleftLayout->addWidget(lcdNumber);\nleftLayout->addLayout(btnsLayout);\nbtnsLayout->addWidget(btn, i/3, i%3);"
-  },
-  {
-   "id": "qt-qmap-buttons",
-   "subject": "Qt",
-   "chapter": "布局管理",
-   "learnedAt": "2026-12-15",
-   "title": "QMap 批量管理控件",
-   "tags": [],
-   "summary": "QMap<QString, QPushButton*> 用按钮文字当键，循环批量创建按钮并统一 connect；keys() 取键列表遍历。",
-   "points": [
-    "QMap 按 key 排序，遍历顺序由 key 决定而非插入顺序，数字键排在中文键之前",
-    "循环里反复调用 keys() 会重建列表，应先存一份"
-   ],
-   "pitfalls": [
-    "用 [] 取不存在的键会插入默认值，查按钮时注意"
-   ],
-   "example": "for (int i = 0; i < 10; i++)\n    btns[QString::number(i)] = new QPushButton(QString::number(i), this);"
-  },
-  {
-   "id": "qt-sender-dispatch",
-   "subject": "Qt",
-   "chapter": "信号与槽",
-   "learnedAt": "2026-12-15",
-   "title": "多按钮共用槽：sender 分发与输入状态机",
-   "tags": [],
-   "summary": "多个按钮共用一个槽，槽里 sender() 判断来源再分流；猜数字游戏用 globalText 攒满 2 位触发判定并清空，构成简单状态机。",
-   "points": [
-    "退出→close()，重来→reGame()，数字→追加到输入缓冲",
-    "构造末尾手动 btns[\"重来\"]->clicked() 发信号初始化游戏",
-    "判定结果用 setText 把新消息拼在历史前面，QLabel 支持 HTML 富文本"
-   ],
-   "pitfalls": [
-    "sender() 转换用 reinterpret_cast 或 C 强转没有类型检查，应 qobject_cast",
-    "输入 05 这类前导零数字永远猜不中 10~99 的目标"
-   ],
-   "example": "QPushButton *btn = qobject_cast<QPushButton*>(sender());\nif (btn->text() == \"退出\") close();"
-  },
-  {
-   "id": "qt-lcdnumber",
-   "subject": "Qt",
-   "chapter": "常用控件",
-   "learnedAt": "2026-12-15",
-   "title": "QLCDNumber 数字显示",
-   "tags": [],
-   "summary": "QLCDNumber 以液晶字体显示数字，setDigitCount 限定位数，display 可传 int、double 或 QString。",
-   "points": [
-    "display(QString) 直接显示输入中的字符串",
-    "setDigitCount(2) 适合两位数游戏"
-   ],
-   "pitfalls": [],
-   "example": "lcdNumber->setDigitCount(2);\nlcdNumber->display(globalText);"
-  },
-  {
-   "id": "qt-random",
-   "subject": "Qt",
-   "chapter": "常用控件",
-   "learnedAt": "2026-12-15",
-   "title": "随机数：qrand 的种子问题与 QRandomGenerator",
-   "tags": [],
-   "summary": "qrand()%90+10 生成 10~99，但 qrand 是旧式伪随机，不设种子每次启动序列相同；Qt6 已移除 qrand，应改 QRandomGenerator。",
-   "points": [
-    "QRandomGenerator::global()->bounded(10, 100) 直接生成 [10,100) 的随机数且自动播种",
-    "qsrand(time) 是旧式播种法，Qt6 不再可用"
-   ],
-   "pitfalls": [
-    "没设种子：每局目标数相同，玩家第二次就知道答案",
-    "把 qrand 写法搬到 Qt6 工程会编译失败"
-   ],
-   "example": "int target = QRandomGenerator::global()->bounded(10, 100);"
-  },
-  {
-   "id": "qt-stacked-layout",
-   "subject": "Qt",
-   "chapter": "布局管理",
-   "learnedAt": "2026-12-15",
-   "title": "QStackedLayout 叠放切换",
-   "tags": [],
-   "summary": "QStackedLayout 把多个控件叠在同一位置，只显示 currentIndex 那个；与 QStackedWidget 思想相同，前者是布局、后者是控件。",
-   "points": [
-    "addWidget 逐个加入，setCurrentIndex/setCurrentWidget 切换",
-    "图片轮播中当前图片会盖住悬浮按钮，切换后 lower() 把图片沉到按钮下方"
-   ],
-   "pitfalls": [
-    "lower() 是绕法：按钮应作为窗口子控件并 raise() 到顶层，或用布局分层管理"
-   ],
-   "example": "labelsLayout = new QStackedLayout(this);\nlabelsLayout->setCurrentIndex(newIndex);"
-  },
-  {
-   "id": "qt-timer",
-   "subject": "Qt",
-   "chapter": "定时器",
-   "learnedAt": "2026-12-15",
-   "title": "QTimer 定时自动播放",
-   "tags": [],
-   "summary": "QTimer 按间隔发 timeout 信号，槽里切换下一张图片并回绕；手动操作时 stop 再 start 重置计时。",
-   "points": [
-    "timer 以 this 为父对象，随窗口自动销毁",
-    "start() 不带参数沿用上次间隔",
-    "回绕用 (current+1) % 总数 一句代替 if-else"
-   ],
-   "pitfalls": [
-    "回绕逻辑在多个函数重复写，改一处漏一处"
-   ],
-   "example": "connect(timer, &QTimer::timeout, this, &PicsWidget::autoPlay);\ntimer->start(3000);"
-  },
-  {
-   "id": "qt-pixmap",
-   "subject": "Qt",
-   "chapter": "图片处理",
-   "learnedAt": "2026-12-15",
-   "title": "QPixmap 加载、判空与缩放",
-   "tags": [],
-   "summary": "QPixmap 从文件加载图片给 QLabel 显示；加载失败返回空图必须判 isNull，显示前应 scaled 到控件大小。",
-   "points": [
-    "qApp->applicationDirPath() 取 exe 目录拼相对路径，不依赖工作目录",
-    "scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation) 等比平滑缩放",
-    "文件名可用 QString(\"%1.jpg\").arg(i+1) 格式化"
-   ],
-   "pitfalls": [
-    "不判空：路径错了界面只空白、无提示",
-    "不缩放：原图超大被裁切，超小只占一角",
-    "照片放 exe 同级 pic 文件夹，部署时要一起带走"
-   ],
-   "example": "QPixmap pm(path);\nif (!pm.isNull())\n    label->setPixmap(pm.scaled(label->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));"
-  },
-  {
-   "id": "qt-indicator-sync",
-   "subject": "Qt",
-   "chapter": "常用控件",
-   "learnedAt": "2026-12-15",
-   "title": "指示器与状态同步：切图收拢到单一入口",
-   "tags": [
-    "状态同步",
-    "Lambda"
-   ],
-   "summary": "图片轮播底部小圆点与当前图片是同一状态（当前序号）的两种显示；把换图与刷圆点收拢到 showPic(index) 一个入口，所有切图路径只算目标序号再调用它，图与圆点永不失步。",
-   "points": [
-    "自动轮播、左右按钮、点圆点三条切图路径都只算目标序号，统一调用 showPic(index)",
-    "showPic 里同时 setCurrentIndex 换图、遍历圆点按 i==index 切高亮样式",
-    "圆点用 QPushButton 加样式表：border-radius 取边长一半（12px 取 6px）画成正圆，换背景色即高亮",
-    "圆点点击用 Lambda 捕获序号 [this,i]，i 必须按值捕获，每个圆点保存自己的序号",
-    "回绕统一写 (current+1)%PIC_SIZE，反向回绕 current==0 时取 PIC_SIZE-1"
-   ],
-   "pitfalls": [
-    "每个入口各自换图又各自刷圆点，迟早漏一处，出现图与圆点对不上",
-    "Lambda 按引用捕获循环变量 [this,&i]：循环结束 i 等于 PIC_SIZE，点任何圆点都跳到越界序号",
-    "切图后忘记重置定时器：刚手动切图就被自动轮播切走，应 stop 后再 start"
-   ],
-   "example": "void PicsWidget::showPic(int index)\n{\n    labelsLayout->setCurrentIndex(index);\n    labelsLayout->currentWidget()->lower();\n    for (int i = 0; i < PIC_SIZE; i++)\n        dots[i]->setStyleSheet(i == index ? DOT_ON : DOT_OFF);\n}\n// 点圆点：i 按值捕获\nconnect(dots[i], &QPushButton::clicked, this, [this,i]{\n    timer->stop(); showPic(i); timer->start();\n});"
-  },
-  {
-   "id": "qt-shadow-build-resources",
-   "subject": "Qt",
-   "chapter": "工程与文件组织",
-   "learnedAt": "2026-12-15",
-   "title": "影子构建与资源路径：applicationDirPath 与 .qrc",
-   "tags": [
-    "影子构建",
-    "资源系统"
-   ],
-   "summary": "Qt Creator 影子构建把 exe 生成在与源码分离的 build 目录，applicationDirPath() 拿到的是 exe 目录而非源码目录；外部资源路径要据此处理，根治办法是把资源加入 .qrc 编译进 exe，用 :/ 前缀访问。",
-   "points": [
-    "影子构建：源码在工程目录，exe 在同级 build 目录的 debug/ 或 release/ 下",
-    "qApp->applicationDirPath() 返回 exe 所在目录，不等于源码目录，也不等于工作目录",
-    "QPixmap 加载失败只返回空图、不报错，必须 isNull() 判空并打印实际路径",
-    "候选路径法：启动时依次试 exe 目录、上级目录、同级工程目录，找到资源文件夹为止；写死工程文件夹名属临时解法",
-    ".qrc 资源系统：.pro 加 RESOURCES += pics.qrc，运行 qmake 后 rcc 把资源编译进 exe，代码用 :/pic/1.jpg 访问"
-   ],
-   "pitfalls": [
-    "用 applicationDirPath() 拼源码目录里的资源路径：影子构建下必然找不到，界面纯白且无报错",
-    "加了 .qrc 后不运行 qmake 就构建：rcc 不会重新生成，资源仍加载失败",
-    "资源全塞进 exe 的代价：体积变大、换资源要重新编译；资源多或常换的项目不适合"
-   ],
-   "example": "// pics.qrc: <qresource prefix=\"/pic\"><file alias=\"1.jpg\">pic/1.jpg</file></qresource>\n// .pro: RESOURCES += pics.qrc\nQPixmap pm(\":/pic/1.jpg\");\nif (pm.isNull())\n    qDebug() << \"图片加载失败：:/pic/1.jpg\";"
-  },
-  {
-   "id": "qt-qmainwindow",
-   "subject": "Qt",
-   "chapter": "主窗口与动作",
-   "learnedAt": "2026-12-16",
-   "title": "QMainWindow 五大区域：主窗口自带版式",
-   "tags": [
-    "主窗口",
-    "QMainWindow"
-   ],
-   "summary": "QMainWindow 自带菜单栏、工具栏、中心区、状态栏、停靠区五块版式，做主窗口不用自己拼布局；多文档编辑器把 QMdiArea 放进中心区。",
-   "points": [
-    "类继承 QMainWindow 而非 QWidget，.ui 里已有 menubar、toolBar、statusbar、centralwidget",
-    "中心区用 setCentralWidget 或在 .ui 里放控件，多文档放 QMdiArea、单文档放编辑器",
-    "菜单栏与工具栏只放 QAction，不直接放业务逻辑，动作统一连接槽函数",
-    "状态栏 showMessage 给临时提示，停靠区 QDockWidget 放可拖动的侧边面板"
-   ],
-   "pitfalls": [
-    "在 QMainWindow 上再套一层顶层布局：版式由主窗口自己管，布局应加在中心区控件上",
-    "中心区忘了放控件：窗口打开是空白，且菜单动作无处作用"
-   ],
-   "example": "class MultEditor : public QMainWindow {\n    Q_OBJECT\npublic:\n    MultEditor(QWidget *parent = nullptr);\nprivate:\n    Ui::MultEditor *ui; // .ui 里 centralwidget 中放 QMdiArea\n};"
-  },
-  {
-   "id": "qt-qaction",
-   "subject": "Qt",
-   "chapter": "主窗口与动作",
-   "learnedAt": "2026-12-16",
-   "title": "QAction：菜单与工具栏共用一个动作",
-   "tags": [
-    "QAction",
-    "信号与槽"
-   ],
-   "summary": "QAction 把文字、图标、快捷键、触发信号打包成一个动作；同一个动作可同时出现在菜单和工具栏，两处点击走同一条 triggered 信号到同一个槽。",
-   "points": [
-    "动作在 .ui 里定义：文字、图标（来自 .qrc）、快捷键一次配好",
-    "connect(ui->actionNewFile, &QAction::triggered, this, &MultEditor::newFile)，菜单点与工具栏点走同一路径",
-    "文字里的 &F、&N 是助记键（Alt 加字母），同一菜单内不能重复",
-    "动作可 setEnabled 统一禁用：菜单与工具栏两处同时变灰，不用分别处理"
-   ],
-   "pitfalls": [
-    "「打开(&O)」与「关闭(&O)」助记键撞车：Alt+O 分不清触发哪个",
-    "菜单和工具栏各写一个按钮各连一个槽：逻辑重复，改一处漏一处；应共用同一个 QAction"
-   ],
-   "example": "connect(ui->actionNewFile, &QAction::triggered, this, &MultEditor::newFile);\nconnect(ui->actionOpenFile, &QAction::triggered, this, &MultEditor::openFile);\nconnect(ui->actionSave, &QAction::triggered, this, &MultEditor::saveFile);\nconnect(ui->actionExit, &QAction::triggered, this, &MultEditor::doExit);"
-  },
-  {
-   "id": "qt-qrc-resources",
-   "subject": "Qt",
-   "chapter": "工程与文件组织",
-   "learnedAt": "2026-12-16",
-   "title": ".qrc 资源系统：图标编译进 exe",
-   "tags": [
-    "资源系统",
-    "工程"
-   ],
-   "summary": ".qrc 把图标等资源文件在构建时由 rcc 编译进 exe，代码用 :/ 前缀路径访问，不再依赖外部文件夹；正是影子构建图片路径问题的根治版，今天的多文档编辑器已用它管图标。",
-   "points": [
-    "icons.qrc 用 qresource prefix=\"/\" 列出文件，代码路径为 :/icons/F4.ico",
-    ".pro 里要加 RESOURCES += icons.qrc 并运行 qmake，rcc 才会处理；没登记资源不进 exe",
-    "资源路径大小写敏感，qrc 里文件名与磁盘实际文件名必须逐字一致",
-    "setWindowIcon(QIcon(\":/icons/F4.ico\")) 直接从资源系统取图标"
-   ],
-   "pitfalls": [
-    "qrc 里写 seelctAll.png 而实际文件是 selectAll.png：rcc 构建期找不到文件直接报错",
-    "加了 .qrc 不运行 qmake 就构建：资源不生成，图标空白且不一定有明显提示"
-   ],
-   "example": "<!-- icons.qrc -->\n<RCC><qresource prefix=\"/\">\n  <file>icons/F4.ico</file>\n  <file>icons/new.png</file>\n</qresource></RCC>\n// .pro: RESOURCES += icons.qrc\nthis->setWindowIcon(QIcon(\":/icons/F4.ico\"));"
-  },
-  {
-   "id": "qt-qmdiarea",
-   "subject": "Qt",
-   "chapter": "多文档与文件",
-   "learnedAt": "2026-12-16",
-   "title": "QMdiArea 多文档区：子窗口的增删与当前文档",
-   "tags": [
-    "QMdiArea",
-    "多文档"
-   ],
-   "summary": "QMdiArea 是多文档容器：addSubWindow 把控件包成子窗口，activeSubWindow 取当前活动子窗口，subWindowList 遍历全部子窗口；主窗口只调度，每个文档类管自己的文件。",
-   "points": [
-    "新建：new TextEdit 后 ui->mdiArea->addSubWindow(edit)，再 edit->show()",
-    "保存：先取 activeSubWindow()，再取其 widget() 调文档的 saveFile()",
-    "打开失败 delete edit：子窗口随控件销毁自动从 MDI 区移除，不用手动摘",
-    "退出：遍历 subWindowList() 逐个 close()，让每个文档走自己的关闭流程"
-   ],
-   "pitfalls": [
-    "subWindow->widget() 用 reinterpret_cast 强转：无类型检查，应 qobject_cast<TextEdit*> 并判空——这是无检查强转第 4 次出现",
-    "activeSubWindow() 可能为 nullptr（没有打开的文档），取 widget 前必须判空"
-   ],
-   "example": "TextEdit *edit = new TextEdit(this);\nui->mdiArea->addSubWindow(edit);\nedit->newFile();\nedit->show();\n// 保存当前文档：\nQMdiSubWindow *sub = ui->mdiArea->activeSubWindow();\nif (sub) {\n    auto *edit = qobject_cast<TextEdit*>(sub->widget());\n    if (edit) edit->saveFile();\n}"
-  },
-  {
-   "id": "qt-document-class-modified",
-   "subject": "Qt",
-   "chapter": "多文档与文件",
-   "learnedAt": "2026-12-16",
-   "title": "文档类封装与 windowModified：[*] 占位符",
-   "tags": [
-    "文档类",
-    "修改标记"
-   ],
-   "summary": "每个文档封装成继承 QTextEdit 的 TextEdit 类，自己管文件、标题与修改状态；标题里的 [*] 是 Qt 占位符，setWindowModified(true) 时显示星号、false 时消失。",
-   "points": [
-    "static count 统计文档数给新文件编号：构造 ++count、析构 --count（C++17 inline static）",
-    "textChanged 信号连到 doTextChanged，里面 setWindowModified(true) 点亮星号",
-    "打开文件时先 setText 后 connect，避免刚打开就被标记为已修改",
-    "保存前先查 isWindowModified()，没改过直接提示返回，不做无用写入"
-   ],
-   "pitfalls": [
-    "count 编号在关掉中间文档后会重号：count 是当前存活数不是历史序号，编号要另用只增不减的序号",
-    "带 text 参数的构造重载没把 text 显示出来：参数传了等于白传，构造里要 setText(text)",
-    "标题裁剪 left(len-3) 依赖 [*] 恰好 3 字符，标题格式一改就裁错；「无需保存」用 critical 红色图标也不合适，应 information"
-   ],
-   "example": "void TextEdit::newFile() {\n    setWindowTitle(\"新文件_\" + QString::number(count) + \"[*]\");\n    connect(this, &TextEdit::textChanged, this, &TextEdit::doTextChanged);\n}\nvoid TextEdit::doTextChanged() { setWindowModified(true); }"
-  },
-  {
-   "id": "qt-qfile-closeevent",
-   "subject": "Qt",
-   "chapter": "多文档与文件",
-   "learnedAt": "2026-12-16",
-   "title": "QFile 文件读写与 closeEvent 关闭链",
-   "tags": [
-    "QFile",
-    "事件处理"
-   ],
-   "summary": "文件对话框选路径、QFile 以 Text 模式读写、toUtf8 保证编码；closeEvent 是事件处理函数，靠 event->accept() 或 ignore() 决定窗口关不关，保存被取消时必须 ignore。",
-   "points": [
-    "getOpenFileName 与 getSaveFileName 选路径，过滤器用换行分组：C++ 代码、WEB 代码、配置文件",
-    "新文件 fileName 为空时走保存对话框，已有文件直接覆写；split(\"/\") 取最后一段作标题",
-    "两级关闭链：主窗口 closeEvent 遍历子窗口逐个 close()，每个文档在自己的 closeEvent 里处理保存",
-    "closeEvent 里按保存结果决定 accept 或 ignore：保存成功 accept，取消或失败 ignore 阻止关闭"
-   ],
-   "pitfalls": [
-    "在 closeEvent 里调用 this->close()：会再次触发 closeEvent 形成递归",
-    "保存对话框点了取消窗口照样关闭：内容直接丢失；saveFile 要返回是否保存成功，取消时 ignore 事件",
-    "保存对话框只有「所有文件」过滤器且无默认扩展名：用户不打扩展名就存成无后缀文件"
-   ],
-   "example": "void TextEdit::closeEvent(QCloseEvent *event) {\n    if (!isWindowModified()) { event->accept(); return; }\n    if (saveFile())  // 返回是否保存成功，取消返回 false\n        event->accept();\n    else\n        event->ignore();  // 取消保存则不关窗口\n}"
-  },
-  {
-   "id": "qt-cross-project-patterns",
-   "subject": "Qt",
-   "chapter": "信号与槽",
-   "learnedAt": "2026-12-16",
-   "title": "跨项目共通套路：四套反复出现的写法",
-   "tags": [
-    "综合",
-    "薄弱点"
-   ],
-   "summary": "12 月 11 日、14 日、15 日、16 日四个 Qt 项目里四套写法反复出现：无检查强转四次（sender 分流三次加子窗口 widget 转换一次）、QMap 的 [] 一物两用、手动 clicked() 触发初始化、叠放切换两种实现。按套路记不按项目记，考试换场景也能认出。",
-   "points": [
-    "无检查强转：员工导航、猜数字用 reinterpret_cast，轮播用 C 强转，多文档保存用 reinterpret_cast<TextEdit*>(subWindow->widget())；正确写法 qobject_cast 做运行时类型检查、失败返回 nullptr，转换后先判空",
-    "QMap 的 []：键不存在会插入默认值（int 插 0、指针插 nullptr），纯查询改用 value(key,-1) 或 contains()，避免部门被静默写成 id 0",
-    "手动 clicked() 是发射信号、走完整信号槽路径且 sender() 是该按钮；直接调用槽函数时 sender() 为 nullptr。核心逻辑抽成普通函数更清楚",
-    "叠放切换：QStackedWidget 是控件、页面入栈统一管理；QStackedLayout 是布局、标签与按钮同级靠 lower() 沉底防遮挡"
-   ],
-   "pitfalls": [
-    "sender() 强转后不判空就调用 text()：槽被直接调用时 sender() 为 nullptr，解引用崩溃",
-    "用 [] 查询部门 id：查不到插入 0，员工部门被静默改错且无痕迹"
-   ],
-   "example": "auto *btn = qobject_cast<QPushButton*>(sender());\nif (!btn) return;\nint deptId = deptName2Id.value(deptName, -1);\nif (deptId == -1) { /* 部门不存在，给提示 */ }"
-  }
- ],
- "quizzes": [
-  {
-   "id": "q-qt-stacked",
-   "subject": "Qt",
-   "chapter": "常用控件",
-   "learnedAt": "2026-12-11",
-   "type": "选择题",
-   "question": "用 QStackedWidget 切换页面，正确的做法是？",
-   "options": [
-    "每次点击都 new 一个新页面并 show()",
-    "页面创建一次 addWidget 入栈，点击时 setCurrentWidget 切换",
-    "把所有页面叠在一起用 raise() 提升",
-    "删除旧页面再创建新页面"
-   ],
-   "answer": 1,
-   "explanation": "入栈一次、切换显示是标准做法；重复 new 会叠加多个页面，状态也无法保留。"
-  },
-  {
-   "id": "q-qt-sender",
-   "subject": "Qt",
-   "chapter": "元对象系统",
-   "learnedAt": "2026-12-11",
-   "type": "选择题",
-   "question": "在槽函数里取得触发信号的按钮并安全转换类型，推荐写法是？",
-   "options": [
-    "reinterpret_cast<QPushButton*>(sender())",
-    "(QPushButton*)sender()",
-    "qobject_cast<QPushButton*>(sender())",
-    "dynamic_cast<QPushButton*>(this)"
-   ],
-   "answer": 2,
-   "explanation": "qobject_cast 有 Qt 元对象类型检查，转换失败返回 nullptr；reinterpret_cast 无检查。"
-  },
-  {
-   "id": "q-qt-qmap-bracket",
-   "subject": "Qt",
-   "chapter": "容器与字符串",
-   "learnedAt": "2026-12-11",
-   "type": "选择题",
-   "question": "QMap 中用 map[key] 查询一个不存在的键，会发生什么？",
-   "options": [
-    "抛异常",
-    "返回 nullptr 且不改变 map",
-    "插入一个默认值并返回它",
-    "程序崩溃"
-   ],
-   "answer": 2,
-   "explanation": "operator[] 会插入默认值（如 int 的 0），纯查询应使用 value() 或 contains()。"
-  },
-  {
-   "id": "q-qt-area-parent",
-   "subject": "Qt",
-   "chapter": "对象树与内存管理",
-   "learnedAt": "2026-12-11",
-   "type": "简答题",
-   "question": "代码中 new AreaWidget(ui->btnArea) 把父对象写成了按钮本身，为什么程序大概率还能正常运行？应该怎么改？",
-   "options": [],
-   "answer": "因为随后 addWidget 会把页面 reparent 到 QStackedWidget，父对象被纠正为栈。应改成 new AreaWidget(ui->rightMainStackWidget)，与其它页面保持一致。",
-   "explanation": "考察 addWidget 的 reparent 行为和对象树所有权。"
-  },
-  {
-   "id": "q-qt-connect",
-   "subject": "Qt",
-   "chapter": "信号与槽",
-   "learnedAt": "2026-12-11",
-   "type": "简答题",
-   "question": "新式 connect 语法相比旧式 SIGNAL/SLOT 宏有什么优势？",
-   "options": [],
-   "answer": "新式语法用函数指针，编译期检查信号槽签名是否匹配，写错直接编译报错；旧式用字符串，写错只在运行时警告。且新式支持 Lambda 作槽。",
-   "explanation": "考试答法：编译期检查 + 支持 Lambda。"
-  },
-  {
-   "id": "q-qt-db-exec",
-   "subject": "Qt",
-   "chapter": "QtSql 数据库",
-   "learnedAt": "2026-12-11",
-   "type": "选择题",
-   "question": "用 db.exec() 执行一个包含多条 SQL 语句的脚本文件，正确处理是？",
-   "options": [
-    "直接整段传入 exec 即可",
-    "按分号拆成单条语句逐条执行",
-    "把脚本改成一行再执行",
-    "用 QTextEdit 显示后自动执行"
-   ],
-   "answer": 1,
-   "explanation": "QSqlDatabase::exec 一次执行一条语句，脚本需拆分后逐条执行并逐条判错。"
-  },
-  {
-   "id": "q-qt-filedialog",
-   "subject": "Qt",
-   "chapter": "文件与对话框",
-   "learnedAt": "2026-12-11",
-   "type": "选择题",
-   "question": "QFileDialog::getOpenFileName 用户点击取消时返回什么？",
-   "options": [
-    "nullptr",
-    "空字符串",
-    "上次选择的文件路径",
-    "抛出异常"
-   ],
-   "answer": 1,
-   "explanation": "取消返回空串，使用前必须判空（isEmpty/length==0）。"
-  },
-  {
-   "id": "q-qt-lazy",
-   "subject": "Qt",
-   "chapter": "对象树与内存管理",
-   "learnedAt": "2026-12-11",
-   "type": "简答题",
-   "question": "导航页面为什么采用懒加载（首次点击才创建）？有什么副作用？",
-   "options": [],
-   "answer": "避免程序启动时创建全部页面，启动更快、内存更省；副作用是页面只创建一次，输入内容和状态会被保留，切换回来还在。",
-   "explanation": "懒加载 + 状态保留是这个设计的两个要点。"
-  },
-  {
-   "id": "q-qt-remove-rows",
-   "subject": "Qt",
-   "chapter": "模型与视图",
-   "learnedAt": "2026-12-14",
-   "type": "选择题",
-   "question": "删除表格多行时，按原行号从小到大依次 removeRow 会有什么问题？",
-   "options": [
-    "没有问题",
-    "删掉一行后后面行号前移，会删错行",
-    "会触发数据库事务回滚",
-    "QSet 会自动修正行号"
-   ],
-   "answer": 1,
-   "explanation": "行号是动态位置，删一行后续行上移。应按行号从大到小删，或收集后逆序处理。"
-  },
-  {
-   "id": "q-qt-data-perf",
-   "subject": "Qt",
-   "chapter": "模型与视图",
-   "learnedAt": "2026-12-14",
-   "type": "简答题",
-   "question": "在 EmpController::data() 里每次都调用 getDeptId2Text() 重新查数据库，有什么问题？怎么改？",
-   "options": [],
-   "answer": "data() 在表格绘制时被频繁调用（每个单元格、每次刷新），每次查库建映射表性能差且日志刷屏。应把映射表缓存起来，只在部门数据变化或首次需要时刷新，data() 只做查表。",
-   "explanation": "考察 data() 的调用频率与缓存意识。"
-  },
-  {
-   "id": "q-qt-inline-var",
-   "subject": "Qt",
-   "chapter": "工程与文件组织",
-   "learnedAt": "2026-12-14",
-   "type": "选择题",
-   "question": "头文件里写 inline QSqlDatabase db; 能被多个 .cpp 包含而不重定义，前提是？",
-   "options": [
-    "使用 C++11",
-    "使用 C++17 或更高标准",
-    "加了头文件卫士",
-    "db 是 static 的"
-   ],
-   "answer": 1,
-   "explanation": "内联变量是 C++17 特性，.pro 里 CONFIG 需 c++17。"
-  },
-  {
-   "id": "q-qt-manual-submit",
-   "subject": "Qt",
-   "chapter": "模型与视图",
-   "learnedAt": "2026-12-14",
-   "type": "选择题",
-   "question": "QSqlTableModel 设置 OnManualSubmit 后，用户改了单元格但没点提交，数据库会怎样？",
-   "options": [
-    "立即更新",
-    "不更新，修改缓存在模型里，submitAll 后才写回",
-    "自动回滚并关闭连接",
-    "只更新第一行"
-   ],
-   "answer": 1,
-   "explanation": "OnManualSubmit 下所有增删改先缓存，submitAll 统一提交，失败看 lastError。"
-  },
-  {
-   "id": "q-qt-setdata-zero",
-   "subject": "Qt",
-   "chapter": "模型与视图",
-   "learnedAt": "2026-12-14",
-   "type": "简答题",
-   "question": "setData 里 deptName2Id[deptName] 当部门名不存在时会发生什么？应怎么改？",
-   "options": [],
-   "answer": "QMap 的 [] 会插入默认值 0，部门被写成 id=0 且不报错。应改用 value(deptName,-1)，查不到就返回 false 拒绝保存。",
-   "explanation": "和 QMap [] 副作用同一考点，出现在真实业务代码里。"
-  },
-  {
-   "id": "q-qt-qrand-seed",
-   "subject": "Qt",
-   "chapter": "常用控件",
-   "learnedAt": "2026-12-15",
-   "type": "选择题",
-   "question": "猜数字游戏用 qrand()%90+10 生成目标数且没设种子，每次启动程序会出现什么现象？",
-   "options": [
-    "目标数每次都不同",
-    "目标数序列每次都相同",
-    "目标数固定为 10",
-    "程序崩溃"
-   ],
-   "answer": 1,
-   "explanation": "qrand 是伪随机序列，默认种子相同则序列相同；应改 QRandomGenerator::global()->bounded(10,100)，自动播种。"
-  },
-  {
-   "id": "q-qt-grid-pos",
-   "subject": "Qt",
-   "chapter": "布局管理",
-   "learnedAt": "2026-12-15",
-   "type": "选择题",
-   "question": "12 个按钮放进 3 列的 QGridLayout，第 i 个按钮（从 0 数）的行列是？",
-   "options": [
-    "行 i%3，列 i/3",
-    "行 i/3，列 i%3",
-    "行 i，列 3",
-    "行 3，列 i"
-   ],
-   "answer": 1,
-   "explanation": "整除得行、取余得列：i/3 是行号，i%3 是列号。"
-  },
-  {
-   "id": "q-qt-stacked-layout-vs-widget",
-   "subject": "Qt",
-   "chapter": "布局管理",
-   "learnedAt": "2026-12-15",
-   "type": "选择题",
-   "question": "QStackedLayout 与 QStackedWidget 的区别是？",
-   "options": [
-    "没有区别",
-    "前者是布局、后者是控件，切换思想相同",
-    "前者只能放图片",
-    "后者不能切换页面"
-   ],
-   "answer": 1,
-   "explanation": "QStackedLayout 是布局管理器，QStackedWidget 是带布局的控件；都用 setCurrentIndex/setCurrentWidget 切换。"
-  },
-  {
-   "id": "q-qt-pixmap-null",
-   "subject": "Qt",
-   "chapter": "图片处理",
-   "learnedAt": "2026-12-15",
-   "type": "选择题",
-   "question": "QPixmap 加载不存在的图片文件后直接 setPixmap 给 QLabel，结果是？",
-   "options": [
-    "程序崩溃",
-    "弹出错误对话框",
-    "标签空白且无任何提示",
-    "显示默认图片"
-   ],
-   "answer": 2,
-   "explanation": "加载失败返回空 QPixmap，不判 isNull 就静默空白；应判空并提示路径问题。"
-  },
-  {
-   "id": "q-qt-timer-restart",
-   "subject": "Qt",
-   "chapter": "定时器",
-   "learnedAt": "2026-12-15",
-   "type": "简答题",
-   "question": "图片轮播手动切图时为什么要先 timer->stop() 再 timer->start()？start() 不带参数是什么意思？",
-   "options": [],
-   "answer": "重置计时，避免刚手动切图就被定时器立刻切走；start() 不带参数沿用上一次 start(3000) 的间隔。",
-   "explanation": "考察 QTimer 的间隔保存与手动/自动播放的配合。"
-  },
-  {
-   "id": "q-qt-qmap-order",
-   "subject": "Qt",
-   "chapter": "布局管理",
-   "learnedAt": "2026-12-15",
-   "type": "简答题",
-   "question": "QMap<QString,QPushButton*> 先插入数字键 0~9 再插入「重来」「退出」，遍历 keys() 时按钮在网格中的顺序由什么决定？",
-   "options": [],
-   "answer": "由 key 的排序决定而非插入顺序：QMap 按 key 升序，数字键在前、中文键在后，所以网格里数字在前两行多、「退出」「重来」在最后。",
-   "explanation": "考察 QMap 有序容器的遍历顺序。"
-  },
-  {
-   "id": "q-qt-indicator-entry",
-   "subject": "Qt",
-   "chapter": "常用控件",
-   "learnedAt": "2026-12-15",
-   "type": "简答题",
-   "question": "图片轮播有自动轮播、左右按钮、点圆点三种切图方式，为什么要把切图收拢到一个 showPic(index) 入口？",
-   "options": [],
-   "answer": "当前图片与高亮圆点是同一状态（当前序号）的两种显示。若每个入口各自换图又各自刷圆点，容易漏同步，出现图与圆点对不上。单一入口里同时完成换图和刷圆点，各切图路径只负责算目标序号，任何路径切图后两处显示永远一致。",
-   "explanation": "考察状态同步：同一状态的多种显示必须由同一处代码统一更新。"
-  },
-  {
-   "id": "q-qt-lambda-capture",
-   "subject": "Qt",
-   "chapter": "信号与槽",
-   "learnedAt": "2026-12-15",
-   "type": "选择题",
-   "question": "循环给 13 个圆点按钮连接点击信号，Lambda 写成 [this,&i]{ showPic(i); }，运行后点击任意圆点的结果是？",
-   "options": [
-    "每个圆点跳到自己对应的图片",
-    "所有圆点都跳到序号 13（越界）",
-    "编译报错，Lambda 不能捕获循环变量",
-    "点击无反应，信号未连接"
-   ],
-   "answer": 1,
-   "explanation": "按引用捕获共享同一个 i，循环结束后 i 等于 PIC_SIZE=13，所有圆点点击都传 13 越界。必须按值捕获 [this,i]，每个圆点保存自己的序号。"
-  },
-  {
-   "id": "q-qt-shadow-build",
-   "subject": "Qt",
-   "chapter": "工程与文件组织",
-   "learnedAt": "2026-12-15",
-   "type": "选择题",
-   "question": "Qt Creator 里运行图片轮播，图片纯白且不报错，照片放在工程目录的 pic 文件夹，代码用 applicationDirPath() 拼路径。最可能的原因是？",
-   "options": [
-    "QPixmap 不支持 jpg 格式",
-    "影子构建下 exe 在 build 目录，applicationDirPath() 指向 exe 目录而非工程目录，拼出的路径不存在，QPixmap 加载失败只返回空图",
-    "QLabel 没有设置大小",
-    "定时器未启动"
-   ],
-   "answer": 1,
-   "explanation": "影子构建分离源码与构建产物；QPixmap 失败不报错只返回空图，必须 isNull() 判空并打印实际路径定位。"
-  },
-  {
-   "id": "q-qt-qrc-resource",
-   "subject": "Qt",
-   "chapter": "工程与文件组织",
-   "learnedAt": "2026-12-15",
-   "type": "简答题",
-   "question": "用 .qrc 资源系统加载图片（:/pic/1.jpg）与用 exe 目录拼文件路径相比，好在哪、代价是什么？",
-   "options": [],
-   "answer": "资源在构建时被 rcc 编译进 exe，运行时从资源系统读取，不依赖 exe 与图片文件夹的相对位置，不受影子构建影响，部署时不用带图片文件夹。代价是 exe 体积变大，且替换图片后必须重新编译。",
-   "explanation": "考察 Qt 资源系统的适用场景与代价。"
-  },
-  {
-   "id": "q-qt-timer-early-return",
-   "subject": "Qt",
-   "chapter": "定时器",
-   "learnedAt": "2026-12-16",
-   "type": "简答题",
-   "question": "图片轮播的 changePic 里先还原旧高亮、timer->stop()，然后解析数字失败时直接 return。会发生什么？应怎么改？",
-   "options": [],
-   "answer": "return 前旧高亮已还原、定时器已停且没重启，自动轮播永久停住，指示器还停在无高亮状态。改法：把解析与校验放到任何状态修改之前，校验通过再统一收尾；或在 return 前恢复高亮并 timer->start()。更稳妥的是先算出并校验 newIndex，全部通过后才改样式、切图、重启定时器。",
-   "explanation": "考察提前 return 时的收尾义务：函数中途退出必须把已改的状态恢复，或把校验前置。"
-  },
-  {
-   "id": "q-qt-qaction-shared",
-   "subject": "Qt",
-   "chapter": "主窗口与动作",
-   "learnedAt": "2026-12-16",
-   "type": "选择题",
-   "question": "同一个 QAction 同时放在菜单和工具栏，点击菜单项与点击工具栏按钮的关系是？",
-   "options": [
-    "两条独立路径，各连各的槽",
-    "发出同一个 triggered 信号，走同一个槽；禁用该动作时两处同时变灰",
-    "只有菜单点击有效，工具栏只是显示",
-    "工具栏点击先触发菜单再触发槽"
-   ],
-   "answer": 1,
-   "explanation": "QAction 把文字、图标、快捷键与 triggered 信号打包成一个动作，菜单与工具栏只是它的两种呈现，状态与触发统一。"
-  },
-  {
-   "id": "q-qt-modified-star",
-   "subject": "Qt",
-   "chapter": "多文档与文件",
-   "learnedAt": "2026-12-16",
-   "type": "选择题",
-   "question": "文档标题写成「新文件_1[*]」，编辑后标题显示星号、保存后星号消失，靠的是什么机制？",
-   "options": [
-    "每次编辑手动改标题字符串加星号",
-    "[*] 是 Qt 占位符，setWindowModified(true) 时显示星号、false 时消失",
-    "QTextEdit 自动改窗口标题",
-    "保存时把标题里的星号删掉"
-   ],
-   "answer": 1,
-   "explanation": "[*] 占位符与 windowModified 状态绑定；textChanged 时 setWindowModified(true)，保存成功后 setWindowModified(false)。"
-  },
-  {
-   "id": "q-qt-qrc-path",
-   "subject": "Qt",
-   "chapter": "工程与文件组织",
-   "learnedAt": "2026-12-16",
-   "type": "选择题",
-   "question": "icons.qrc 里 prefix=\"/\" 且有 <file>icons/F4.ico</file>，代码里取这个图标的正确路径是？",
-   "options": [
-    "icons/F4.ico",
-    "./icons/F4.ico",
-    ":/icons/F4.ico",
-    "qrc:/icons/F4.ico"
-   ],
-   "answer": 2,
-   "explanation": "资源路径以 :/ 开头，后接 prefix 与文件相对路径；prefix 为 / 时即 :/icons/F4.ico。"
-  },
-  {
-   "id": "q-qt-active-subwindow",
-   "subject": "Qt",
-   "chapter": "多文档与文件",
-   "learnedAt": "2026-12-16",
-   "type": "简答题",
-   "question": "多文档编辑器点「保存」时，主窗口怎样找到要保存的那个文档？要注意哪两个判空？",
-   "options": [],
-   "answer": "用 ui->mdiArea->activeSubWindow() 取当前活动子窗口，再取其 widget() 得到文档控件并调 saveFile()。判空一：没有打开的文档时 activeSubWindow() 为 nullptr；判空二：widget() 转换应用 qobject_cast<TextEdit*> 并判空，不要用 reinterpret_cast 无检查强转。",
-   "explanation": "考察 QMdiArea 当前文档的取法与类型转换安全。"
-  },
-  {
-   "id": "q-qt-closeevent-accept",
-   "subject": "Qt",
-   "chapter": "多文档与文件",
-   "learnedAt": "2026-12-16",
-   "type": "简答题",
-   "question": "TextEdit::closeEvent 里写 this->saveFile(); this->close(); 有什么问题？正确的关闭写法是什么？",
-   "options": [],
-   "answer": "在 closeEvent 里再调 close() 会再次触发 closeEvent 形成递归；且保存被取消时窗口照样关闭，内容丢失。正确写法：closeEvent 里按保存结果决定 event->accept()（允许关闭）或 event->ignore()（阻止关闭），saveFile 要返回是否保存成功，取消时 ignore，且不在 closeEvent 里调 close()。",
-   "explanation": "考察事件处理函数的 accept/ignore 机制与关闭链的数据安全。"
-  }
- ],
- "code": [
-  {
-   "id": "code-qt-open-right",
-   "subject": "Qt",
-   "chapter": "信号与槽",
-   "learnedAt": "2026-12-13",
-   "title": "员工管理系统：openRightWidget 页面切换",
-   "description": "四个导航按钮共用槽函数 openRightWidget：sender() 分流、QMap 映射、懒加载创建页面、addWidget 入栈、setCurrentWidget 切换。找出其中的小问题并说明改法。",
-   "starter": "void EmpManagerSystemWidget::openRightWidget()\n{\n    QPushButton *currentBtn = reinterpret_cast<QPushButton*>(sender());\n    switch (btnToIndex[currentBtn]) {\n    case 3:\n        if (btnToWidgets[ui->btnArea] == nullptr) {\n            btnToWidgets[ui->btnArea] = new AreaWidget(ui->btnArea);\n            ui->rightMainStackWidget->addWidget(btnToWidgets[ui->btnArea]);\n            btnToWidgets[ui->btnArea]->show();\n        }\n        break;\n    // case 1/2/4 类似\n    }\n    ui->rightMainStackWidget->setCurrentWidget(btnToWidgets[currentBtn]);\n}",
-   "solution": "// 改法要点：\n// 1. reinterpret_cast 改 qobject_cast<QPushButton*>(sender())\n// 2. AreaWidget 父对象改 ui->rightMainStackWidget（原写成按钮自己）\n// 3. btnToIndex[currentBtn] 改 btnToIndex.value(currentBtn, -1)，避免插入默认值\n// 4. show() 可删，显示由 QStackedWidget 统一管理",
-   "explanation": "主框架逻辑正确：多对一信号槽 + QMap 映射 + 懒加载 + 入栈切换。问题都在细节：类型转换安全性、父对象笔误、QMap [] 副作用。"
-  },
-  {
-   "id": "code-qt-sysreset-todo",
-   "subject": "Qt",
-   "chapter": "QtSql 数据库",
-   "learnedAt": "2026-12-13",
-   "title": "员工管理系统：重置系统页（已实现，找错）",
-   "description": "SysResetWidget 已实现：选 SQL 脚本、连接 MySQL、exec 执行、日志显示。找出其中至少 3 个问题并说明改法。",
-   "starter": "void SysResetWidget::doSQLReset()\n{\n    ui->textEdit->clear();\n    if (file.fileName().length() == 0) { /* 红色提示 */ return; }\n    if (file.open(QIODevice::ReadOnly | QIODevice::Text))\n    {\n        sqlCmd = file.readAll();\n        if (sqlCmd.length() > 0)\n        {\n            ui->btnOpenDB->clicked();   // 该槽里 file.setFileName(\"\")\n            if (db.isOpen())\n            {\n                QSqlQuery query = db.exec(sqlCmd);\n                if (query.lastError().type() == QSqlError::NoError)\n                    ui->textEdit->append(\"<b style='color:red'>数据库重置成功</b>\");\n            }\n        }\n        return;\n    }\n    // open 失败：无任何提示\n}",
-   "solution": "// 问题与改法：\n// 1. exec 整段脚本：QMYSQL 往往能跑通多语句，但后续语句的错误未必当下反映在 lastError 上，且 DDL 隐式提交会半截生效；应拆分逐条执行，失败即停并报告第几条\n// 2. file 未 close：执行完 close()，否则第二次 open 失败\n// 3. open 失败无提示：补 else 显示 file.errorString()\n// 4. btnOpenDB 槽里 setFileName(\"\") 清掉已选文件：去掉这行，连接判断独立成函数\n// 5. 成功提示误用红色；sqlCmd 原样 append 会被当 HTML，应转义",
-   "explanation": "功能骨架完整（判空、判 open、判 lastError 都有），问题集中在资源释放、错误分支完整性和整段 exec 的错误定位（单语句限制是 SQLite 的，QMYSQL 的风险在半截生效与假成功）。"
-  },
-  {
-   "id": "code-qt-emp-crud",
-   "subject": "Qt",
-   "chapter": "模型与视图",
-   "learnedAt": "2026-12-14",
-   "title": "员工管理系统：员工页增删改查",
-   "description": "EmpWidget 用 EmpController（重写 data/setData 做部门映射）+ QTableView + 三个委托实现员工表增删改。分析删除多行与 data() 性能两个问题。",
-   "starter": "void EmpWidget::doDelete()\n{\n    QSet<int> rows;\n    for (const auto &index : selectionModel->selectedIndexes())\n        rows.insert(index.row());\n    for (const int &row : rows)\n        model->removeRow(row);   // QSet 无序，且删行后行号前移\n    ui->btnSubmit->clicked();\n    ui->btnFlush->clicked();\n}\n\nQVariant EmpController::data(const QModelIndex &idx, int role) const\n{\n    if (idx.column() == 3 && role == Qt::DisplayRole)\n    {\n        MysqlOpen::getDeptId2Text(deptId2Text);  // 每次显示都查库\n        return deptId2Text[QSqlTableModel::data(idx, role).toInt()];\n    }\n    return QSqlTableModel::data(idx, role);\n}",
-   "solution": "// 改法：\n// 1. 删除：把 rows 排序后从大到小 removeRow，避免行号前移删错\n// 2. data()：映射表只在部门变化时刷新并缓存，data() 只查表不查库\n// 3. deptId2Text[...] 改 value(id, \"未知部门\")，避免插入默认值",
-   "explanation": "MVC 分层是对的：Model 负责数据转换，View 负责显示，委托负责编辑方式。问题在行号动态性和 data() 的高频调用特性。"
-  },
-  {
-   "id": "code-qt-guess-game",
-   "subject": "Qt",
-   "chapter": "信号与槽",
-   "learnedAt": "2026-12-15",
-   "title": "猜数字游戏：随机数与 sender 转换找错",
-   "description": "LayoutWidget 用 QMap 管 12 个按钮、共用 playGame 槽、globalText 攒两位判定。找出随机数与类型转换两个问题并说明改法。",
-   "starter": "void LayoutWidget::reGame()\n{\n    globalData = qrand() % 90 + 10;   // 没设种子\n}\n\nvoid LayoutWidget::playGame()\n{\n    QPushButton *currentBtn = reinterpret_cast<QPushButton*>(this->sender());\n    if (globalText.size() != 2) {\n        globalText += currentBtn->text();\n        lcdNumber->display(globalText);\n    }\n    // 攒满 2 位后判定大小\n}",
-   "solution": "// 改法：\n// 1. 随机数改 QRandomGenerator::global()->bounded(10, 100)，自动播种且 Qt6 可用\n// 2. reinterpret_cast 改 qobject_cast<QPushButton*>(sender())，失败返回 nullptr 先判空\n// 3. 顺手修：leftLayout 只 new 一次；输入首位为 0 时给提示（目标是两位数）",
-   "explanation": "布局与状态机逻辑正确；问题在旧式随机数的种子与强转的类型安全。"
-  },
-  {
-   "id": "code-qt-pics-carousel",
-   "subject": "Qt",
-   "chapter": "图片处理",
-   "learnedAt": "2026-12-15",
-   "title": "图片轮播：加载判空与缩放找错",
-   "description": "PicsWidget 用 QStackedLayout 叠 13 张图片、QTimer 每 3 秒自动切图。找出图片显示与路径处理的问题并说明改法。",
-   "starter": "for (int i = 0; i < PIC_SIZE; i++)\n{\n    pics[i] = new QLabel(this);\n    pics[i]->setPixmap(QPixmap(picsPath + QString(\"%1.jpg\").arg(i+1)));\n    labelsLayout->addWidget(pics[i]);\n}\n// picsPath = qApp->applicationDirPath() + \"/pic/\"",
-   "solution": "// 改法：\n// 1. 先 QPixmap pm(path); if (pm.isNull()) 显示「图片加载失败」占位文字\n// 2. setPixmap 前 pm.scaled(窗口大小, Qt::KeepAspectRatio, Qt::SmoothTransformation)\n// 3. 回绕逻辑合并为 (current+1)%PIC_SIZE，autoPlay 与 changePic 共用一个 nextPic(step) 函数\n// 4. sender 强转改 qobject_cast",
-   "explanation": "轮播骨架完整（定时、回绕、手动重置计时都有）；问题在图片资源的健壮性处理。"
-  },
-  {
-   "id": "code-qt-pics-qrc",
-   "subject": "Qt",
-   "chapter": "图片处理",
-   "learnedAt": "2026-12-15",
-   "title": "图片轮播改 .qrc 资源版：根治路径问题",
-   "description": "小圆点版轮播现在靠启动时逐个试候选路径找 pic 文件夹，工程改名就要改代码。把它改成 .qrc 资源版：写出 pics.qrc、.pro 要加的行、代码里路径的改法，并说明为什么改完不受影子构建影响。",
-   "starter": "// 现在的临时解法：逐个试候选路径，写死了工程文件夹名\nQStringList candidates = {\n    qApp->applicationDirPath() + \"/pic/\",\n    qApp->applicationDirPath() + \"/../../1215-003/pic/\"\n};\n// 照片在工程目录 pic/ 下，共 13 张：1.jpg ~ 13.jpg",
-   "solution": "// 1. 工程根目录建 pics.qrc：\n// <RCC><qresource prefix=\"/pic\">\n//   <file alias=\"1.jpg\">pic/1.jpg</file> ... 共 13 张\n// </qresource></RCC>\n// 2. .pro 加一行：RESOURCES += pics.qrc\n// 3. 代码删掉候选路径查找，picsPath 改为 \":/pic/\"，加载写法不变，isNull() 判空保留\n// 4. 运行 qmake 后重新构建\n// 原理：rcc 把图片编译进 exe，:/ 前缀从资源系统读取，不走文件系统，\n// exe 在哪个 build 目录、pic 文件夹在哪都不影响；代价是 exe 变大、换图要重编译。",
-   "explanation": "候选路径法能跑但脆弱；资源系统是 Qt 给外部资源的标准根治办法，判空提示要保留，漏登记哪张图一眼可见。"
-  },
-  {
-   "id": "code-qt-closeevent-fix",
-   "subject": "Qt",
-   "chapter": "多文档与文件",
-   "learnedAt": "2026-12-16",
-   "title": "closeEvent 递归与保存取消丢数据改错",
-   "description": "下面是多文档编辑器文档类的关闭处理。指出两处问题并改好：关窗口时在 closeEvent 里又调了 close()；保存对话框点取消后窗口仍关闭、内容丢失。改动包括 saveFile 的返回类型。",
-   "starter": "void TextEdit::saveFile() { /* 保存被取消时直接 return，无返回值 */ }\n\nvoid TextEdit::closeEvent(QCloseEvent *event)\n{\n    this->saveFile();\n    this->close();  // 问题行\n}",
-   "solution": "// saveFile 改为 bool：保存成功或无需保存返回 true，取消或失败返回 false\nbool TextEdit::saveFile() {\n    if (!isWindowModified()) return true;\n    if (file.fileName().isEmpty()) {\n        QString fn = QFileDialog::getSaveFileName(this, \"保存\", QDir::homePath());\n        if (fn.isEmpty()) return false;  // 取消\n        file.setFileName(fn);\n    }\n    if (!file.open(QIODevice::Text | QIODevice::WriteOnly)) return false;\n    file.write(toPlainText().toUtf8());\n    file.close();\n    setWindowModified(false);\n    return true;\n}\n\nvoid TextEdit::closeEvent(QCloseEvent *event)\n{\n    if (saveFile())\n        event->accept();   // 保存成功，允许关闭\n    else\n        event->ignore();   // 取消保存，阻止关闭\n    // 不要在 closeEvent 里调 close()，那会再次触发 closeEvent\n}",
-   "explanation": "closeEvent 靠 accept/ignore 决定关不关；在里面调 close() 是递归，保存结果不回传则取消也关、数据必丢。"
-  },
-  {
-   "id": "code-qt-textedit-ctor-fix",
-   "subject": "Qt",
-   "chapter": "多文档与文件",
-   "learnedAt": "2026-12-16",
-   "title": "文档类构造重载与 count 重号改错",
-   "description": "TextEdit 有两个构造重载，带 text 的那个没把 text 显示出来；static count 既统计存活文档数又给新文件编号，关掉中间文档后新文件会重号。指出并改好这两处。",
-   "starter": "TextEdit::TextEdit(const QString &text, QWidget *parent) : QTextEdit(parent)\n{\n    file.setFileName(\"\");\n    count++;\n    // text 从未显示\n}\n// newFile 里编号：setWindowTitle(\"新文件_\" + QString::number(count) + \"[*]\");\n// 析构里 count--",
-   "solution": "TextEdit::TextEdit(const QString &text, QWidget *parent) : QTextEdit(parent)\n{\n    file.setFileName(\"\");\n    count++;\n    setText(text);  // 把传入文本显示出来\n    // 注意：setText 会发 textChanged，若已连接修改标记需在连接前调用或事后 setWindowModified(false)\n}\n// 编号与存活数分开：另设只增不减的序号\n// 头文件：inline static int count = 0; inline static int seq = 0;\n// newFile 里：setWindowTitle(\"新文件_\" + QString::number(++seq) + \"[*]\");\n// count 只统计当前打开的文档数，seq 只管编号不重号",
-   "explanation": "构造参数必须被使用；一个变量不能既当存活计数又当历史序号，关中间文档后必然重号。"
-  },
-  {
-   "id": "code-qt-cast-fix",
-   "subject": "Qt",
-   "chapter": "信号与槽",
-   "learnedAt": "2026-12-16",
-   "title": "四处无检查强转改 qobject_cast（跨项目找错）",
-   "description": "下面四行分别来自员工导航、猜数字、图片轮播、多文档编辑器四个项目，写法不同、问题相同。指出问题并改成安全写法，说明槽被直接调用、以及子窗口控件类型不符时还会发生什么。",
-   "starter": "// 员工导航 openRightWidget\nQPushButton *currentBtn = reinterpret_cast<QPushButton*>(this->sender());\n// 猜数字 playGame\nQPushButton *currentBtn = reinterpret_cast<QPushButton*>(sender());\n// 图片轮播 changePic\nQPushButton *btn = (QPushButton*) this->sender();\n// 多文档编辑器 saveFile\nTextEdit *edit = reinterpret_cast<TextEdit*>(subWindow->widget());",
-   "solution": "// 四处统一改：\nauto *btn = qobject_cast<QPushButton*>(sender());\nif (!btn) return;\nauto *edit = qobject_cast<TextEdit*>(subWindow->widget());\nif (!edit) return;\n// qobject_cast 靠元对象系统做运行时类型检查，类型不符返回 nullptr 可判空；\n// reinterpret_cast 与 C 强转无检查，对象类型不符时得到假指针，后续使用是未定义行为。\n// 槽被直接调用（非信号触发）时 sender() 为 nullptr，不判空就调用 text() 会崩溃。",
-   "explanation": "同一习惯在三个项目出现三次，是目前最清楚的薄弱点信号；改法只有两行，写新页面时直接套。"
-  }
- ]
+  "version": 6,
+  "knowledge": [
+    {
+      "id": "qt-project-structure",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-11",
+      "title": "主从导航结构与三文件一套",
+      "tags": [],
+      "summary": "主窗体 EmpManagerSystemWidget 左侧按钮组导航，右侧 QStackedWidget 切换子页面；每个窗口类由 .h 声明、.cpp 实现、.ui 界面三件套组成。",
+      "points": [
+        "子页面：SysResetWidget（重置系统）、DeptWidget（部门）、AreaWidget（区域）、EmpWidget（员工）",
+        "ui_xxx.h 由 Designer 的 .ui 文件经 uic 生成，不要手动改",
+        ".pro 文件的 SOURCES/HEADERS/FORMS 必须登记每个模块，漏登记会链接报错",
+        ".pro.user 是本机 Qt Creator 配置，不进仓库、不发给别人"
+      ],
+      "pitfalls": [
+        "新建窗口类后忘记在 .pro 里登记，编译能过但链接失败"
+      ],
+      "example": "SOURCES += deptwidget.cpp empwidget.cpp\nHEADERS += deptwidget.h empwidget.h\nFORMS   += deptwidget.ui empwidget.ui"
+    },
+    {
+      "id": "qt-meta-object",
+      "subject": "Qt",
+      "chapter": "元对象系统",
+      "learnedAt": "2026-12-11",
+      "title": "Q_OBJECT 宏与 moc",
+      "tags": [],
+      "summary": "类里写 Q_OBJECT 宏，moc 工具生成元对象代码，信号槽、sender() 等机制才能工作。",
+      "points": [
+        "信号本质是成员函数，emit 只是空宏，手动调用信号也能触发槽",
+        "sender() 在槽函数里取得触发信号的对象，返回 QObject*，需要转换类型",
+        "普通成员函数就能当槽函数，不必写在 private slots: 区（新式 connect 下）"
+      ],
+      "pitfalls": [
+        "加了 Q_OBJECT 却没重新运行 qmake，moc 没处理新类，会报 vtable 相关链接错误",
+        "sender() 返回 QObject*，用 reinterpret_cast 强转没有类型检查，推荐 qobject_cast"
+      ],
+      "example": "QPushButton *btn = qobject_cast<QPushButton*>(sender());"
+    },
+    {
+      "id": "qt-ui-separation",
+      "subject": "Qt",
+      "chapter": "UI 与代码分离",
+      "learnedAt": "2026-12-11",
+      "title": "ui 三件套：new、setupUi、delete",
+      "tags": [],
+      "summary": "Ui 类前置声明在头文件，构造时 new 并 setupUi(this) 装界面，析构时 delete ui。",
+      "points": [
+        "namespace Ui 前置声明 + QT_BEGIN_NAMESPACE 包裹，避免头文件互相包含",
+        "ui_xxx.h 只在 .cpp 里 include，降低编译依赖，改界面不用重编所有文件",
+        "靠 objectName 访问控件，如 ui->btnExit、ui->rightMainStackWidget"
+      ],
+      "pitfalls": [
+        "在头文件里 include ui_xxx.h 会拖慢编译并可能循环包含",
+        "setupUi 之前访问 ui->控件会崩溃，connect 必须写在 setupUi 之后"
+      ],
+      "example": "ui = new Ui::DeptWidget;\nui->setupUi(this);\n// 析构：delete ui;"
+    },
+    {
+      "id": "qt-class-design",
+      "subject": "Qt",
+      "chapter": "类设计基础",
+      "learnedAt": "2026-12-11",
+      "title": "窗口类的标准写法",
+      "tags": [],
+      "summary": "窗口类统一继承 QWidget，构造带 parent 参数并传给基类，explicit 防隐式转换，头文件加卫士。",
+      "points": [
+        "构造函数 QWidget *parent = nullptr，初始化列表里 QWidget(parent) 接入对象树",
+        "explicit 防止单参构造被当作隐式类型转换",
+        "头文件卫士 #ifndef/#define/#endif 防重复包含"
+      ],
+      "pitfalls": [
+        "忘记把 parent 传给基类，对象树断裂，可能内存泄漏或提前销毁"
+      ],
+      "example": "explicit DeptWidget(QWidget *parent = nullptr);"
+    },
+    {
+      "id": "qt-signals-slots",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-11",
+      "title": "connect 新式语法",
+      "tags": [],
+      "summary": "connect(发送者, &类::信号, 接收者, &类::槽)，编译期检查签名，优于旧式 SIGNAL/SLOT 字符串。",
+      "points": [
+        "一对一：btnExit 的 clicked 连到 closeWidget",
+        "Lambda 也能作槽，用 [this] 捕获当前对象",
+        "接收者析构后连接自动断开，不会调用到已销毁对象"
+      ],
+      "pitfalls": [
+        "旧式 SIGNAL/SLOT 写错只在运行时警告，新式语法编译期就报错",
+        "同一个信号重复 connect 会导致槽被调用多次"
+      ],
+      "example": "connect(ui->btnExit, &QPushButton::clicked, this, &EmpManagerSystemWidget::closeWidget);"
+    },
+    {
+      "id": "qt-multi-to-one",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-11",
+      "title": "多对一：共用槽函数靠 sender 分流",
+      "tags": [],
+      "summary": "四个导航按钮共用 openRightWidget，槽里用 sender() 判断是哪个按钮，再 switch 分发。",
+      "points": [
+        "btnToIndex 把按钮映射到编号 1~4，switch 按编号创建对应页面",
+        "好处：导航逻辑集中一处，加新页面只加一个 case 和一条映射"
+      ],
+      "pitfalls": [
+        "QMap 的 [] 在键不存在时插入默认值 0，新按钮忘登记会静默无反应，推荐 value(key,-1)",
+        "sender() 只在槽被信号触发时有效，直接调用槽函数时 sender() 为 nullptr"
+      ],
+      "example": "auto *btn = qobject_cast<QPushButton*>(sender());\nswitch (btnToIndex.value(btn, -1)) { /* ... */ }"
+    },
+    {
+      "id": "qt-stacked-widget",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-11",
+      "title": "QStackedWidget 页面切换",
+      "tags": [],
+      "summary": "addWidget 把页面加入栈，setCurrentWidget 切换显示，栈统一管理各页的显示隐藏。",
+      "points": [
+        "页面只需创建一次并入栈，之后只切换",
+        "addWidget 会把控件的父对象改为栈本身（reparent）",
+        "不需要手动 show()/hide() 每个页面"
+      ],
+      "pitfalls": [
+        "只 new 页面再 show() 而不 addWidget，页面不受栈布局管理且会重复叠加",
+        "Designer 里预置的空白 page 会留在栈里，注意清理"
+      ],
+      "example": "stack->addWidget(page);\nstack->setCurrentWidget(page);"
+    },
+    {
+      "id": "qt-textedit-log",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-11",
+      "title": "QTextEdit 显示日志",
+      "tags": [],
+      "summary": "QTextEdit 用 append 追加日志、clear 清空，支持 HTML 可做彩色提示。",
+      "points": [
+        "append 自动换行并滚动到末尾，适合运行日志",
+        "用 HTML 标签如 <font color=red> 区分成功/失败信息"
+      ],
+      "pitfalls": [
+        "频繁 append 大量日志会卡顿，批量输出时考虑先拼字符串"
+      ],
+      "example": "ui->textEdit->append(\"<font color=green>执行成功</font>\");"
+    },
+    {
+      "id": "qt-qmap",
+      "subject": "Qt",
+      "chapter": "容器与字符串",
+      "learnedAt": "2026-12-11",
+      "title": "QMap 映射与懒加载判空",
+      "tags": [],
+      "summary": "QMap<QPushButton*, QWidget*> 存按钮到页面的映射，指针先置 nullptr 表示未创建，首次点击才 new。",
+      "points": [
+        "QMap<QPushButton*, int> 存按钮到编号，供 switch 分发",
+        "用 == nullptr 判断页面是否已创建，实现懒加载",
+        "QString 用 length()==0 或 isEmpty() 判空，+ 直接拼接；QDir::homePath() 取主目录"
+      ],
+      "pitfalls": [
+        "QMap::operator[] 查不存在的键会插入默认值，纯查询应用 value() 或 contains()"
+      ],
+      "example": "if (btnToWidgets[btn] == nullptr) { /* 首次创建 */ }"
+    },
+    {
+      "id": "qt-object-tree",
+      "subject": "Qt",
+      "chapter": "对象树与内存管理",
+      "learnedAt": "2026-12-11",
+      "title": "父对象拥有所有权",
+      "tags": [],
+      "summary": "传了 parent 的对象由父对象负责销毁，子页面不用手动 delete，只 delete 自己的 ui。",
+      "points": [
+        "addWidget 隐式 reparent，页面归栈所有",
+        "懒加载的副作用：页面只创建一次，状态（输入内容、滚动位置）被保留",
+        "没有父对象的顶层窗口要自己管理生命周期"
+      ],
+      "pitfalls": [
+        "把栈里的页面手动 delete 后，QMap 里还留着悬空指针，再点按钮会崩溃",
+        "父对象写错（如写成按钮自己）虽被 addWidget 纠正，但属于应改掉的不一致"
+      ],
+      "example": "auto *page = new DeptWidget(ui->rightMainStackWidget);"
+    },
+    {
+      "id": "qt-sql-connect",
+      "subject": "Qt",
+      "chapter": "QtSql 数据库",
+      "learnedAt": "2026-12-11",
+      "title": "连接 MySQL 与错误处理",
+      "tags": [],
+      "summary": "QSqlDatabase::addDatabase 指定 QMYSQL 驱动，设置账号密码库名，open() 返回 bool，失败用 lastError().text() 看原因。12月14日版已抽到全局 MysqlOpen::initSQLDB，在 main 里统一初始化。",
+      "points": [
+        "头文件：QSqlDatabase / QSqlQuery / QSqlError；.pro 里加 QT += sql",
+        "isOpen() 判断连接状态，避免重复 open",
+        "query.lastError().type() 与 QSqlError::NoError 比较判断执行成败",
+        "全局只建一次连接，各窗口共用同一个 db，不要每个窗口各 addDatabase"
+      ],
+      "pitfalls": [
+        "db.exec(整段脚本) 一次只能执行一条 SQL，多条语句要按分号拆开逐条执行",
+        "密码写死在代码里不安全，练习可接受，正式项目应放配置；公开仓库摘录必须脱敏",
+        "连接初始化失败时 main 不 show 窗口却仍 exec()，程序会无窗口空转，应直接退出或报错"
+      ],
+      "example": "bool MysqlOpen::initSQLDB(QSqlDatabase &db) {\n    db = QSqlDatabase::addDatabase(\"QMYSQL\");\n    db.setUserName(\"root\"); db.setPassword(\"******\");\n    db.setDatabaseName(\"test1211\");\n    return db.open();\n}"
+    },
+    {
+      "id": "qt-file-dialog",
+      "subject": "Qt",
+      "chapter": "文件与对话框",
+      "learnedAt": "2026-12-11",
+      "title": "QFile 与 QFileDialog 读 SQL 脚本",
+      "tags": [],
+      "summary": "QFileDialog::getOpenFileName 选文件，QFile 以 ReadOnly|Text 打开，readAll 读全文。",
+      "points": [
+        "getOpenFileName(父窗口, 标题, 起始目录, 过滤器)，取消时返回空串，必须判空",
+        "file.open(QIODevice::ReadOnly | QIODevice::Text) 是标志位或运算",
+        "qDebug() 输出调试信息，需 include <QDebug>"
+      ],
+      "pitfalls": [
+        "不判空就打开文件，用户点取消会报错；判空要在打日志之前",
+        "file.open 后忘记 close()，第二次执行时 open 失败且无提示",
+        "脚本原样 append 进 QTextEdit 会被当 HTML 解析，含 < > 显示异常，应转义",
+        "脚本文件编码与数据库字符集不一致会导致中文乱码"
+      ],
+      "example": "QString path = QFileDialog::getOpenFileName(this, \"选择脚本\", QDir::homePath(), \"SQL (*.sql)\");\nif (path.isEmpty()) return;"
+    },
+    {
+      "id": "qt-mvc-table",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-14",
+      "title": "MVC：QSqlTableModel + QTableView",
+      "tags": [],
+      "summary": "Model 管数据（QSqlTableModel 连数据库表），View 管显示（QTableView），中间的业务转换写在重写的 Model 函数里。",
+      "points": [
+        "model->setTable(\"emp\") 绑定表，model->select() 查询刷新",
+        "tableView->setModel(model) 把模型挂到视图，视图自动显示数据",
+        "setHeaderData 设置列标题（序号/姓名/身份证号/部门/性别/区域/详细地址/工资）",
+        "setEditStrategy(OnManualSubmit)：编辑先缓存，submitAll() 才写回数据库"
+      ],
+      "pitfalls": [
+        "OnManualSubmit 下改了单元格不点提交，数据库不会变；submitAll 失败要看 lastError",
+        "没有 revertAll 按钮时，改错了只能刷新重来"
+      ],
+      "example": "model = new EmpController(this, db);\nmodel->setTable(\"emp\");\nui->tableView->setModel(model);\nmodel->setEditStrategy(QSqlTableModel::OnManualSubmit);"
+    },
+    {
+      "id": "qt-controller-mapping",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-14",
+      "title": "重写 data/setData 做部门 id↔名称映射",
+      "tags": [],
+      "summary": "EmpController 继承 QSqlTableModel：第 3 列显示时把 dept_id 转成部门名，编辑保存时把部门名转回 id。",
+      "points": [
+        "data(idx, DisplayRole)：列为部门列时查映射表返回名称，其余走基类",
+        "setData：把用户选的部门名查 deptName2Id 转成 id 再调基类 setData",
+        "映射表用 QMap<int,QString> 与 QMap<QString,int> 双向存"
+      ],
+      "pitfalls": [
+        "data() 里每次都重新查数据库建映射表，表格每个单元格显示都触发，性能差且 qDebug 刷屏；映射应缓存、部门变化时再刷新",
+        "deptName2Id[name] 在名称不存在时插入 0，会把部门写成 0，应 value(name,-1) 并拒绝保存",
+        "data() 是 const 函数，改全局映射表属于副作用，设计上应把缓存刷新移出 data()"
+      ],
+      "example": "QVariant EmpController::data(const QModelIndex &idx, int role) const {\n    if (idx.column() == 3 && role == Qt::DisplayRole)\n        return deptId2Text.value(QSqlTableModel::data(idx, role).toInt());\n    return QSqlTableModel::data(idx, role);\n}"
+    },
+    {
+      "id": "qt-delegate",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-14",
+      "title": "委托 Delegate：下拉框编辑与只读列",
+      "tags": [],
+      "summary": "setItemDelegateForColumn 给某列指定编辑器：性别列、部门列用 QComboBox 下拉，序号列返回空编辑器实现只读。",
+      "points": [
+        "重写 createEditor 返回 QComboBox 并 addItems 填充选项",
+        "部门下拉的选项来自 dept 表查询（value(1) 取部门名）",
+        "ReadOnlyDelegate 的 createEditor 返回 nullptr，该列不可编辑"
+      ],
+      "pitfalls": [
+        "只写 createEditor 不写 setEditorData，编辑器初始值可能不是当前单元格的值",
+        "返回 NULL 是旧写法，现代 C++ 用 nullptr"
+      ],
+      "example": "QWidget *createEditor(...) const override {\n    QComboBox *cbx = new QComboBox(parent);\n    cbx->addItems({\"男\", \"女\"});\n    return cbx;\n}"
+    },
+    {
+      "id": "qt-crud-rows",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-14",
+      "title": "新增与删除行：insertRecord 与 removeRow",
+      "tags": [],
+      "summary": "新增用 insertRecord(0, 空记录) 插一行再编辑；删除先用 selectionModel 取选中行，QSet 去重后逐行 removeRow，最后 submitAll。",
+      "points": [
+        "QItemSelectionModel::selectedIndexes() 取所有选中单元格，一行多列会重复，用 QSet<int> 按行去重",
+        "没选中就点删除要先提示并 return",
+        "删除后手动触发提交和刷新"
+      ],
+      "pitfalls": [
+        "多行删除时 removeRow 会让后面的行号前移，按原行号从小到大删会删错行，应按行号从大到小删",
+        "insertRecord 插入的空行若必填字段没填，submitAll 会失败，要看 lastError 提示用户"
+      ],
+      "example": "QSet<int> rows;\nfor (auto &i : selectionModel->selectedIndexes()) rows.insert(i.row());\n// 按行号从大到小 removeRow"
+    },
+    {
+      "id": "qt-global-db",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-14",
+      "title": "全局数据库连接与内联变量",
+      "tags": [],
+      "summary": "12月14日版把 db 抽成全局内联变量，MysqlOpen::initSQLDB 在 main 里统一初始化，各窗口共用一个连接。",
+      "points": [
+        "C++17 内联变量：头文件里 inline QSqlDatabase db; 多次包含不重定义，省去 extern 声明",
+        "类内 inline static 成员可直接初始化，传统 static 必须类外定义",
+        "连接只建一次，窗口里只判 isOpen，断开才重连"
+      ],
+      "pitfalls": [
+        "内联变量需要 C++17，.pro 里 CONFIG 要写 c++17，写 c++11 编译不过",
+        "全局 db 在 addDatabase 赋值前是无效连接，使用前必须确认已初始化",
+        "main 里连接失败不 show 窗口却继续 exec()，程序无窗口空转，应 return 1 退出"
+      ],
+      "example": "inline QSqlDatabase db;  // global.h，C++17\nif (!MysqlOpen::initSQLDB(db)) return 1;"
+    },
+    {
+      "id": "qt-layouts",
+      "subject": "Qt",
+      "chapter": "布局管理",
+      "learnedAt": "2026-12-15",
+      "title": "盒布局与网格布局嵌套",
+      "tags": [],
+      "summary": "QHBoxLayout 左右排列、QVBoxLayout 上下排列、QGridLayout 按行列放控件；addLayout 把子布局嵌进父布局，布局接管控件几何。",
+      "points": [
+        "网格位置：行 = index/列数，列 = index%列数",
+        "addWidget 加控件，addLayout 加子布局，addStretch 占满空白",
+        "布局会随窗口缩放自动调整控件大小位置，不用手写坐标"
+      ],
+      "pitfalls": [
+        "同一个布局指针 new 两次，第一个没父对象也没释放会泄漏",
+        "布局没装进窗口（没传 this、没 addLayout）时靠 setGeometry 手动定位，窗口尺寸变化就错位"
+      ],
+      "example": "mainLayout = new QHBoxLayout(this);\nleftLayout->addWidget(lcdNumber);\nleftLayout->addLayout(btnsLayout);\nbtnsLayout->addWidget(btn, i/3, i%3);"
+    },
+    {
+      "id": "qt-qmap-buttons",
+      "subject": "Qt",
+      "chapter": "布局管理",
+      "learnedAt": "2026-12-15",
+      "title": "QMap 批量管理控件",
+      "tags": [],
+      "summary": "QMap<QString, QPushButton*> 用按钮文字当键，循环批量创建按钮并统一 connect；keys() 取键列表遍历。",
+      "points": [
+        "QMap 按 key 排序，遍历顺序由 key 决定而非插入顺序，数字键排在中文键之前",
+        "循环里反复调用 keys() 会重建列表，应先存一份"
+      ],
+      "pitfalls": [
+        "用 [] 取不存在的键会插入默认值，查按钮时注意"
+      ],
+      "example": "for (int i = 0; i < 10; i++)\n    btns[QString::number(i)] = new QPushButton(QString::number(i), this);"
+    },
+    {
+      "id": "qt-sender-dispatch",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-15",
+      "title": "多按钮共用槽：sender 分发与输入状态机",
+      "tags": [],
+      "summary": "多个按钮共用一个槽，槽里 sender() 判断来源再分流；猜数字游戏用 globalText 攒满 2 位触发判定并清空，构成简单状态机。",
+      "points": [
+        "退出→close()，重来→reGame()，数字→追加到输入缓冲",
+        "构造末尾手动 btns[\"重来\"]->clicked() 发信号初始化游戏",
+        "判定结果用 setText 把新消息拼在历史前面，QLabel 支持 HTML 富文本"
+      ],
+      "pitfalls": [
+        "sender() 转换用 reinterpret_cast 或 C 强转没有类型检查，应 qobject_cast",
+        "输入 05 这类前导零数字永远猜不中 10~99 的目标"
+      ],
+      "example": "QPushButton *btn = qobject_cast<QPushButton*>(sender());\nif (btn->text() == \"退出\") close();"
+    },
+    {
+      "id": "qt-lcdnumber",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-15",
+      "title": "QLCDNumber 数字显示",
+      "tags": [],
+      "summary": "QLCDNumber 以液晶字体显示数字，setDigitCount 限定位数，display 可传 int、double 或 QString。",
+      "points": [
+        "display(QString) 直接显示输入中的字符串",
+        "setDigitCount(2) 适合两位数游戏"
+      ],
+      "pitfalls": [],
+      "example": "lcdNumber->setDigitCount(2);\nlcdNumber->display(globalText);"
+    },
+    {
+      "id": "qt-random",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-15",
+      "title": "随机数：qrand 的种子问题与 QRandomGenerator",
+      "tags": [],
+      "summary": "qrand()%90+10 生成 10~99，但 qrand 是旧式伪随机，不设种子每次启动序列相同；Qt6 已移除 qrand，应改 QRandomGenerator。",
+      "points": [
+        "QRandomGenerator::global()->bounded(10, 100) 直接生成 [10,100) 的随机数且自动播种",
+        "qsrand(time) 是旧式播种法，Qt6 不再可用"
+      ],
+      "pitfalls": [
+        "没设种子：每局目标数相同，玩家第二次就知道答案",
+        "把 qrand 写法搬到 Qt6 工程会编译失败"
+      ],
+      "example": "int target = QRandomGenerator::global()->bounded(10, 100);"
+    },
+    {
+      "id": "qt-stacked-layout",
+      "subject": "Qt",
+      "chapter": "布局管理",
+      "learnedAt": "2026-12-15",
+      "title": "QStackedLayout 叠放切换",
+      "tags": [],
+      "summary": "QStackedLayout 把多个控件叠在同一位置，只显示 currentIndex 那个；与 QStackedWidget 思想相同，前者是布局、后者是控件。",
+      "points": [
+        "addWidget 逐个加入，setCurrentIndex/setCurrentWidget 切换",
+        "图片轮播中当前图片会盖住悬浮按钮，切换后 lower() 把图片沉到按钮下方"
+      ],
+      "pitfalls": [
+        "lower() 是绕法：按钮应作为窗口子控件并 raise() 到顶层，或用布局分层管理"
+      ],
+      "example": "labelsLayout = new QStackedLayout(this);\nlabelsLayout->setCurrentIndex(newIndex);"
+    },
+    {
+      "id": "qt-timer",
+      "subject": "Qt",
+      "chapter": "定时器",
+      "learnedAt": "2026-12-15",
+      "title": "QTimer 定时自动播放",
+      "tags": [],
+      "summary": "QTimer 按间隔发 timeout 信号，槽里切换下一张图片并回绕；手动操作时 stop 再 start 重置计时。",
+      "points": [
+        "timer 以 this 为父对象，随窗口自动销毁",
+        "start() 不带参数沿用上次间隔",
+        "回绕用 (current+1) % 总数 一句代替 if-else"
+      ],
+      "pitfalls": [
+        "回绕逻辑在多个函数重复写，改一处漏一处"
+      ],
+      "example": "connect(timer, &QTimer::timeout, this, &PicsWidget::autoPlay);\ntimer->start(3000);"
+    },
+    {
+      "id": "qt-pixmap",
+      "subject": "Qt",
+      "chapter": "图片处理",
+      "learnedAt": "2026-12-15",
+      "title": "QPixmap 加载、判空与缩放",
+      "tags": [],
+      "summary": "QPixmap 从文件加载图片给 QLabel 显示；加载失败返回空图必须判 isNull，显示前应 scaled 到控件大小。",
+      "points": [
+        "qApp->applicationDirPath() 取 exe 目录拼相对路径，不依赖工作目录",
+        "scaled(size, Qt::KeepAspectRatio, Qt::SmoothTransformation) 等比平滑缩放",
+        "文件名可用 QString(\"%1.jpg\").arg(i+1) 格式化"
+      ],
+      "pitfalls": [
+        "不判空：路径错了界面只空白、无提示",
+        "不缩放：原图超大被裁切，超小只占一角",
+        "照片放 exe 同级 pic 文件夹，部署时要一起带走"
+      ],
+      "example": "QPixmap pm(path);\nif (!pm.isNull())\n    label->setPixmap(pm.scaled(label->size(), Qt::KeepAspectRatio, Qt::SmoothTransformation));"
+    },
+    {
+      "id": "qt-indicator-sync",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-15",
+      "title": "指示器与状态同步：切图收拢到单一入口",
+      "tags": [
+        "状态同步",
+        "Lambda"
+      ],
+      "summary": "图片轮播底部小圆点与当前图片是同一状态（当前序号）的两种显示；把换图与刷圆点收拢到 showPic(index) 一个入口，所有切图路径只算目标序号再调用它，图与圆点永不失步。",
+      "points": [
+        "自动轮播、左右按钮、点圆点三条切图路径都只算目标序号，统一调用 showPic(index)",
+        "showPic 里同时 setCurrentIndex 换图、遍历圆点按 i==index 切高亮样式",
+        "圆点用 QPushButton 加样式表：border-radius 取边长一半（12px 取 6px）画成正圆，换背景色即高亮",
+        "圆点点击用 Lambda 捕获序号 [this,i]，i 必须按值捕获，每个圆点保存自己的序号",
+        "回绕统一写 (current+1)%PIC_SIZE，反向回绕 current==0 时取 PIC_SIZE-1"
+      ],
+      "pitfalls": [
+        "每个入口各自换图又各自刷圆点，迟早漏一处，出现图与圆点对不上",
+        "Lambda 按引用捕获循环变量 [this,&i]：循环结束 i 等于 PIC_SIZE，点任何圆点都跳到越界序号",
+        "切图后忘记重置定时器：刚手动切图就被自动轮播切走，应 stop 后再 start"
+      ],
+      "example": "void PicsWidget::showPic(int index)\n{\n    labelsLayout->setCurrentIndex(index);\n    labelsLayout->currentWidget()->lower();\n    for (int i = 0; i < PIC_SIZE; i++)\n        dots[i]->setStyleSheet(i == index ? DOT_ON : DOT_OFF);\n}\n// 点圆点：i 按值捕获\nconnect(dots[i], &QPushButton::clicked, this, [this,i]{\n    timer->stop(); showPic(i); timer->start();\n});"
+    },
+    {
+      "id": "qt-shadow-build-resources",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-15",
+      "title": "影子构建与资源路径：applicationDirPath 与 .qrc",
+      "tags": [
+        "影子构建",
+        "资源系统"
+      ],
+      "summary": "Qt Creator 影子构建把 exe 生成在与源码分离的 build 目录，applicationDirPath() 拿到的是 exe 目录而非源码目录；外部资源路径要据此处理，根治办法是把资源加入 .qrc 编译进 exe，用 :/ 前缀访问。",
+      "points": [
+        "影子构建：源码在工程目录，exe 在同级 build 目录的 debug/ 或 release/ 下",
+        "qApp->applicationDirPath() 返回 exe 所在目录，不等于源码目录，也不等于工作目录",
+        "QPixmap 加载失败只返回空图、不报错，必须 isNull() 判空并打印实际路径",
+        "候选路径法：启动时依次试 exe 目录、上级目录、同级工程目录，找到资源文件夹为止；写死工程文件夹名属临时解法",
+        ".qrc 资源系统：.pro 加 RESOURCES += pics.qrc，运行 qmake 后 rcc 把资源编译进 exe，代码用 :/pic/1.jpg 访问"
+      ],
+      "pitfalls": [
+        "用 applicationDirPath() 拼源码目录里的资源路径：影子构建下必然找不到，界面纯白且无报错",
+        "加了 .qrc 后不运行 qmake 就构建：rcc 不会重新生成，资源仍加载失败",
+        "资源全塞进 exe 的代价：体积变大、换资源要重新编译；资源多或常换的项目不适合"
+      ],
+      "example": "// pics.qrc: <qresource prefix=\"/pic\"><file alias=\"1.jpg\">pic/1.jpg</file></qresource>\n// .pro: RESOURCES += pics.qrc\nQPixmap pm(\":/pic/1.jpg\");\nif (pm.isNull())\n    qDebug() << \"图片加载失败：:/pic/1.jpg\";"
+    },
+    {
+      "id": "qt-qmainwindow",
+      "subject": "Qt",
+      "chapter": "主窗口与动作",
+      "learnedAt": "2026-12-16",
+      "title": "QMainWindow 五大区域：主窗口自带版式",
+      "tags": [
+        "主窗口",
+        "QMainWindow"
+      ],
+      "summary": "QMainWindow 自带菜单栏、工具栏、中心区、状态栏、停靠区五块版式，做主窗口不用自己拼布局；多文档编辑器把 QMdiArea 放进中心区。",
+      "points": [
+        "类继承 QMainWindow 而非 QWidget，.ui 里已有 menubar、toolBar、statusbar、centralwidget",
+        "中心区用 setCentralWidget 或在 .ui 里放控件，多文档放 QMdiArea、单文档放编辑器",
+        "菜单栏与工具栏只放 QAction，不直接放业务逻辑，动作统一连接槽函数",
+        "状态栏 showMessage 给临时提示，停靠区 QDockWidget 放可拖动的侧边面板"
+      ],
+      "pitfalls": [
+        "在 QMainWindow 上再套一层顶层布局：版式由主窗口自己管，布局应加在中心区控件上",
+        "中心区忘了放控件：窗口打开是空白，且菜单动作无处作用"
+      ],
+      "example": "class MultEditor : public QMainWindow {\n    Q_OBJECT\npublic:\n    MultEditor(QWidget *parent = nullptr);\nprivate:\n    Ui::MultEditor *ui; // .ui 里 centralwidget 中放 QMdiArea\n};"
+    },
+    {
+      "id": "qt-qaction",
+      "subject": "Qt",
+      "chapter": "主窗口与动作",
+      "learnedAt": "2026-12-16",
+      "title": "QAction：菜单与工具栏共用一个动作",
+      "tags": [
+        "QAction",
+        "信号与槽"
+      ],
+      "summary": "QAction 把文字、图标、快捷键、触发信号打包成一个动作；同一个动作可同时出现在菜单和工具栏，两处点击走同一条 triggered 信号到同一个槽。",
+      "points": [
+        "动作在 .ui 里定义：文字、图标（来自 .qrc）、快捷键一次配好",
+        "connect(ui->actionNewFile, &QAction::triggered, this, &MultEditor::newFile)，菜单点与工具栏点走同一路径",
+        "文字里的 &F、&N 是助记键（Alt 加字母），同一菜单内不能重复",
+        "动作可 setEnabled 统一禁用：菜单与工具栏两处同时变灰，不用分别处理"
+      ],
+      "pitfalls": [
+        "「打开(&O)」与「关闭(&O)」助记键撞车：Alt+O 分不清触发哪个",
+        "菜单和工具栏各写一个按钮各连一个槽：逻辑重复，改一处漏一处；应共用同一个 QAction"
+      ],
+      "example": "connect(ui->actionNewFile, &QAction::triggered, this, &MultEditor::newFile);\nconnect(ui->actionOpenFile, &QAction::triggered, this, &MultEditor::openFile);\nconnect(ui->actionSave, &QAction::triggered, this, &MultEditor::saveFile);\nconnect(ui->actionExit, &QAction::triggered, this, &MultEditor::doExit);"
+    },
+    {
+      "id": "qt-qrc-resources",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-16",
+      "title": ".qrc 资源系统：图标编译进 exe",
+      "tags": [
+        "资源系统",
+        "工程"
+      ],
+      "summary": ".qrc 把图标等资源文件在构建时由 rcc 编译进 exe，代码用 :/ 前缀路径访问，不再依赖外部文件夹；正是影子构建图片路径问题的根治版，今天的多文档编辑器已用它管图标。",
+      "points": [
+        "icons.qrc 用 qresource prefix=\"/\" 列出文件，代码路径为 :/icons/F4.ico",
+        ".pro 里要加 RESOURCES += icons.qrc 并运行 qmake，rcc 才会处理；没登记资源不进 exe",
+        "资源路径大小写敏感，qrc 里文件名与磁盘实际文件名必须逐字一致",
+        "setWindowIcon(QIcon(\":/icons/F4.ico\")) 直接从资源系统取图标"
+      ],
+      "pitfalls": [
+        "qrc 里写 seelctAll.png 而实际文件是 selectAll.png：rcc 构建期找不到文件直接报错",
+        "加了 .qrc 不运行 qmake 就构建：资源不生成，图标空白且不一定有明显提示"
+      ],
+      "example": "<!-- icons.qrc -->\n<RCC><qresource prefix=\"/\">\n  <file>icons/F4.ico</file>\n  <file>icons/new.png</file>\n</qresource></RCC>\n// .pro: RESOURCES += icons.qrc\nthis->setWindowIcon(QIcon(\":/icons/F4.ico\"));"
+    },
+    {
+      "id": "qt-qmdiarea",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-16",
+      "title": "QMdiArea 多文档区：子窗口的增删与当前文档",
+      "tags": [
+        "QMdiArea",
+        "多文档"
+      ],
+      "summary": "QMdiArea 是多文档容器：addSubWindow 把控件包成子窗口，activeSubWindow 取当前活动子窗口，subWindowList 遍历全部子窗口；主窗口只调度，每个文档类管自己的文件。",
+      "points": [
+        "新建：new TextEdit 后 ui->mdiArea->addSubWindow(edit)，再 edit->show()",
+        "保存：先取 activeSubWindow()，再取其 widget() 调文档的 saveFile()",
+        "打开失败 delete edit：子窗口随控件销毁自动从 MDI 区移除，不用手动摘",
+        "退出：遍历 subWindowList() 逐个 close()，让每个文档走自己的关闭流程"
+      ],
+      "pitfalls": [
+        "subWindow->widget() 用 reinterpret_cast 强转：无类型检查，应 qobject_cast<TextEdit*> 并判空——这是无检查强转第 4 次出现",
+        "activeSubWindow() 可能为 nullptr（没有打开的文档），取 widget 前必须判空"
+      ],
+      "example": "TextEdit *edit = new TextEdit(this);\nui->mdiArea->addSubWindow(edit);\nedit->newFile();\nedit->show();\n// 保存当前文档：\nQMdiSubWindow *sub = ui->mdiArea->activeSubWindow();\nif (sub) {\n    auto *edit = qobject_cast<TextEdit*>(sub->widget());\n    if (edit) edit->saveFile();\n}"
+    },
+    {
+      "id": "qt-document-class-modified",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-16",
+      "title": "文档类封装与 windowModified：[*] 占位符",
+      "tags": [
+        "文档类",
+        "修改标记"
+      ],
+      "summary": "每个文档封装成继承 QTextEdit 的 TextEdit 类，自己管文件、标题与修改状态；标题里的 [*] 是 Qt 占位符，setWindowModified(true) 时显示星号、false 时消失。",
+      "points": [
+        "static count 统计文档数给新文件编号：构造 ++count、析构 --count（C++17 inline static）",
+        "textChanged 信号连到 doTextChanged，里面 setWindowModified(true) 点亮星号",
+        "打开文件时先 setText 后 connect，避免刚打开就被标记为已修改",
+        "保存前先查 isWindowModified()，没改过直接提示返回，不做无用写入"
+      ],
+      "pitfalls": [
+        "count 编号在关掉中间文档后会重号：count 是当前存活数不是历史序号，编号要另用只增不减的序号",
+        "带 text 参数的构造重载没把 text 显示出来：参数传了等于白传，构造里要 setText(text)",
+        "标题裁剪 left(len-3) 依赖 [*] 恰好 3 字符，标题格式一改就裁错；「无需保存」用 critical 红色图标也不合适，应 information"
+      ],
+      "example": "void TextEdit::newFile() {\n    setWindowTitle(\"新文件_\" + QString::number(count) + \"[*]\");\n    connect(this, &TextEdit::textChanged, this, &TextEdit::doTextChanged);\n}\nvoid TextEdit::doTextChanged() { setWindowModified(true); }"
+    },
+    {
+      "id": "qt-qfile-closeevent",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-16",
+      "title": "QFile 文件读写与 closeEvent 关闭链",
+      "tags": [
+        "QFile",
+        "事件处理"
+      ],
+      "summary": "文件对话框选路径、QFile 以 Text 模式读写、toUtf8 保证编码；closeEvent 是事件处理函数，靠 event->accept() 或 ignore() 决定窗口关不关，保存被取消时必须 ignore。",
+      "points": [
+        "getOpenFileName 与 getSaveFileName 选路径，过滤器用换行分组：C++ 代码、WEB 代码、配置文件",
+        "新文件 fileName 为空时走保存对话框，已有文件直接覆写；split(\"/\") 取最后一段作标题",
+        "两级关闭链：主窗口 closeEvent 遍历子窗口逐个 close()，每个文档在自己的 closeEvent 里处理保存",
+        "closeEvent 里按保存结果决定 accept 或 ignore：保存成功 accept，取消或失败 ignore 阻止关闭"
+      ],
+      "pitfalls": [
+        "在 closeEvent 里调用 this->close()：会再次触发 closeEvent 形成递归",
+        "保存对话框点了取消窗口照样关闭：内容直接丢失；saveFile 要返回是否保存成功，取消时 ignore 事件",
+        "保存对话框只有「所有文件」过滤器且无默认扩展名：用户不打扩展名就存成无后缀文件"
+      ],
+      "example": "void TextEdit::closeEvent(QCloseEvent *event) {\n    if (!isWindowModified()) { event->accept(); return; }\n    if (saveFile())  // 返回是否保存成功，取消返回 false\n        event->accept();\n    else\n        event->ignore();  // 取消保存则不关窗口\n}"
+    },
+    {
+      "id": "qt-cross-project-patterns",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-16",
+      "title": "跨项目共通套路：四套反复出现的写法",
+      "tags": [
+        "综合",
+        "薄弱点"
+      ],
+      "summary": "12 月 11 日、14 日、15 日、16 日四个 Qt 项目里四套写法反复出现：无检查强转四次（sender 分流三次加子窗口 widget 转换一次）、QMap 的 [] 一物两用、手动 clicked() 触发初始化、叠放切换两种实现。按套路记不按项目记，考试换场景也能认出。",
+      "points": [
+        "无检查强转：员工导航、猜数字用 reinterpret_cast，轮播用 C 强转，多文档保存用 reinterpret_cast<TextEdit*>(subWindow->widget())；正确写法 qobject_cast 做运行时类型检查、失败返回 nullptr，转换后先判空",
+        "QMap 的 []：键不存在会插入默认值（int 插 0、指针插 nullptr），纯查询改用 value(key,-1) 或 contains()，避免部门被静默写成 id 0",
+        "手动 clicked() 是发射信号、走完整信号槽路径且 sender() 是该按钮；直接调用槽函数时 sender() 为 nullptr。核心逻辑抽成普通函数更清楚",
+        "叠放切换：QStackedWidget 是控件、页面入栈统一管理；QStackedLayout 是布局、标签与按钮同级靠 lower() 沉底防遮挡"
+      ],
+      "pitfalls": [
+        "sender() 强转后不判空就调用 text()：槽被直接调用时 sender() 为 nullptr，解引用崩溃",
+        "用 [] 查询部门 id：查不到插入 0，员工部门被静默改错且无痕迹"
+      ],
+      "example": "auto *btn = qobject_cast<QPushButton*>(sender());\nif (!btn) return;\nint deptId = deptName2Id.value(deptName, -1);\nif (deptId == -1) { /* 部门不存在，给提示 */ }"
+    },
+    {
+      "id": "qt-mdi-window-ops",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-17",
+      "title": "QMdiArea 窗口操作与关闭当前/全部",
+      "tags": [
+        "多文档编辑器"
+      ],
+      "summary": "窗口菜单不用自己算布局：QMdiArea 自带 tileSubWindows（平铺）、cascadeSubWindows（层叠）、activateNext/PreviousSubWindow（切换）四个槽，动作直接连过去即可。关闭当前用活动子窗口的 close()，关闭全部遍历 subWindowList() 逐个 close()，每个文档的 closeEvent 保存确认都会被触发。",
+      "points": [
+        "平铺/层叠/上一个/下一个都是 QMdiArea 的现成槽，connect 到动作的 triggered 即可，不需要中转函数",
+        "关闭全部：for (auto *sub : mdiArea->subWindowList()) sub->close(); 逐个 close 才能触发每个文档的关闭确认链，直接 delete 会绕过保存确认",
+        "关闭当前：取 activeSubWindow() 判空后 sub->close()，语义是关子窗口；对 widget 调 close() 是否连带关子窗口依赖 Qt 内部处理，不如直接关子窗口明确",
+        "主窗口 closeEvent 循环关闭子窗口后要检查结果：还有子窗口没关掉（用户取消保存）时 event->ignore() 阻止主窗口关闭，全部关掉才 accept()"
+      ],
+      "pitfalls": [
+        "主窗口 closeEvent 只循环 a->close() 不看返回值、也不 accept/ignore：某个文档拒绝关闭时主窗口照样关，数据丢失",
+        "关闭全部用 delete 子窗口代替 close()：绕过 closeEvent 保存确认"
+      ],
+      "example": "connect(ui->actionPP, &QAction::triggered, ui->mdiArea, &QMdiArea::tileSubWindows);\nconnect(ui->actionCD, &QAction::triggered, ui->mdiArea, &QMdiArea::cascadeSubWindows);\n// 关闭全部\nfor (auto *sub : ui->mdiArea->subWindowList()) sub->close();"
+    },
+    {
+      "id": "qt-context-menu",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-17",
+      "title": "标准右键菜单：createStandardContextMenu 自定义",
+      "tags": [
+        "多文档编辑器"
+      ],
+      "summary": "QTextEdit 自带标准右键菜单（撤销/重做/剪切/复制/粘贴/删除/全选），重写 contextMenuEvent 时用 createStandardContextMenu() 拿到现成菜单，改文字与图标后再 exec 弹出，不必从零拼菜单。",
+      "points": [
+        "createStandardContextMenu() 返回 QMenu*，所有权归调用者，exec 完要 delete",
+        "menu->exec(event->globalPos()) 用全局坐标弹出，exec 是模态的，返回后菜单即可释放",
+        "改动作文字时 QAction 的 text 里 \\t 后面是快捷键提示文字，写错会误导用户（如 Delete 应为 Del、全选应为 Ctrl+A）",
+        "按 actions() 下标取动作很脆弱，菜单项顺序随 Qt 版本与状态变化；更稳的是按 objectName 或原文字查找"
+      ],
+      "pitfalls": [
+        "把 Delete 的提示写成 Ctrl+V、全选写成 Ctrl+V：菜单显示的快捷键与实际不符",
+        "只给个别动作文字加 tr()、其余写死中文：翻译时覆盖不到，界面语言混杂"
+      ],
+      "example": "void TextEdit::contextMenuEvent(QContextMenuEvent *event)\n{\n    QMenu *menu = createStandardContextMenu();\n    // 改文字/图标...\n    menu->exec(event->globalPos());\n    delete menu;\n}"
+    },
+    {
+      "id": "qt-translator",
+      "subject": "Qt",
+      "chapter": "国际化",
+      "learnedAt": "2026-12-17",
+      "title": "QTranslator 国际化：.ts 收集与 .qm 加载",
+      "tags": [
+        "多文档编辑器"
+      ],
+      "summary": "Qt 国际化三步：代码里用 tr() 标记待译字符串，lupdate 收集成 .ts 文件，翻译后用 lrelease 编译成 .qm；运行时 QTranslator::load 加载 .qm 并 installTranslator 到 QApplication，界面字符串按翻译显示。",
+      "points": [
+        "只有 tr() 包住的字符串和 .ui 里的字符串会被 lupdate 收集，写死的中文字符串译不到",
+        "installTranslator 必须在创建主窗口之前，已创建的窗口不会自动刷新语言（运行时切换语言还要调 retranslateUi 并处理 LanguageChange 事件）",
+        "QTranslator::load 返回 bool，失败时静默无翻译：必须判返回值并打印尝试路径",
+        ".qm 路径同样受影子构建影响：exe 在 build 的 debug 里，applicationDirPath()+\"/translations/en.qm\" 找不到就加载失败；把 .qm 放进 .qrc 资源或按候选路径查找更稳"
+      ],
+      "pitfalls": [
+        "load 不判返回值：路径错了界面还是中文，看不出是没加载还是没翻译",
+        ".ts 里 unfinished 的条目运行时回退显示原文，译完 3/32 时英文界面基本还是中文"
+      ],
+      "example": "QTranslator trans;\nif (!trans.load(\":/translations/en.qm\"))\n    qDebug() << \"翻译文件加载失败\";\napp.installTranslator(&trans);"
+    },
+    {
+      "id": "qt-textstream-codec",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-17",
+      "title": "QTextStream 按编码读写：setCodec",
+      "tags": [
+        "多文档编辑器"
+      ],
+      "summary": "QString 内部是 Unicode，文件里是字节。QTextStream 架在 QFile 上，setCodec 指定编解码器后 readAll 把字节解成文字、operator<< 把文字编回字节。读写两端要用同一编码，中文文件在 UTF-8 与 GB18030 之间切换靠的就是这一步。",
+      "points": [
+        "读：QTextStream stream(&file); stream.setCodec(\"GB18030\"); QString text = stream.readAll(); 写：同样 setCodec 后 stream << text",
+        "GB18030 是 GB2312/GBK 的超集，处理旧中文文件用 GB18030 或 GBK 都可，菜单写 GB2312 时代码传 GBK 更稳",
+        "编码名不要取动作的显示文字：文字改了或被翻译就对不上 codec 名，用固定字符串或 action 的 data 映射",
+        "每个文档记住自己的编码；切换编码要回磁盘重读原始字节重新解码，有未保存修改时只改编码名、保存时生效，不能重读冲掉内容"
+      ],
+      "pitfalls": [
+        "只在新建文档时快照全局编码：已打开的文档切编码不会重新解码，界面显示与实际编码不一致",
+        "setCodec 传临时字符串的 data() 虽然当场查表没问题，但把编码名存在临时变量里跨函数用会悬空，编码名存 QString 成员"
+      ],
+      "example": "QTextStream stream(&file);\nstream.setCodec(code.toLatin1());\nQString text = stream.readAll();   // 字节 -> Unicode"
+    },
+    {
+      "id": "qt-statusbar-sender",
+      "subject": "Qt",
+      "chapter": "主窗口与动作",
+      "learnedAt": "2026-12-17",
+      "title": "状态栏显示状态与 sender 分发",
+      "tags": [
+        "多文档编辑器"
+      ],
+      "summary": "状态栏不只能放文字：QStatusBar::addWidget 可以放入 QLabel 等控件显示程序状态（如当前编码）。多个动作共用一个槽时用 sender() 区分来源，编码菜单的 UTF-8/GB18030 共用 setCoder 就是这一套。",
+      "points": [
+        "statusBar()->addWidget(label) 把控件放进状态栏左侧，状态变化时 setText 刷新，和指示器高亮、windowModified 星号是同一类状态同步",
+        "共用槽里 sender() 返回发信号的对象，转换必须带检查：qobject_cast<QAction*>(sender()) 后判空",
+        "单选类动作（编码、视图模式）应设 checkable 并放进 QActionGroup，菜单上能看出当前选了哪个，不只靠状态栏文字"
+      ],
+      "pitfalls": [
+        "sender 用 C 风格强转 (QAction*)：无检查，槽被直接调用时 sender() 为 nullptr 还会崩",
+        "状态只显示在状态栏、菜单动作不打勾：用户打开编码菜单看不出当前编码"
+      ],
+      "example": "auto *act = qobject_cast<QAction*>(sender());\nif (!act) return;\ncode = act->data().toString();\nstatusLabel->setText(\"当前编码：\" + code);"
+    },
+    {
+      "id": "qt-event-layers",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-17",
+      "title": "Qt 事件四层控制：notify、event、过滤器、具体处理函数",
+      "tags": [
+        "事件练习"
+      ],
+      "summary": "Qt 事件从 QApplication 分发到目标对象，控制点有四层：QApplication::notify（全局）、对象的 event()（总入口）、事件过滤器 eventFilter（目标之前拦截）、具体事件处理函数如 mousePressEvent/keyPressEvent（分项处理）。越靠前控制越粗，越靠后越细。",
+      "points": [
+        "event() 是对象的总入口，默认实现按事件类型分发到具体处理函数；重写 event() 时不处理的事件必须 return 基类的 event()，否则分发被截断",
+        "event() 返回 true 表示事件已处理、不再继续；返回 false 表示未处理、继续传播",
+        "Close 事件在 event() 里处理时用 accept()/ignore() 决定窗口关不关",
+        "每个事件都 qDebug 会刷屏：鼠标移动、绘制、定时器都是事件，调试时按 type 过滤"
+      ],
+      "pitfalls": [
+        "event() 无条件 return true 且不调基类：绘制、鼠标、键盘的默认分发全被吞，窗口行为异常",
+        "在 event() 里处理完 Close 后忘记 return 基类处理其余事件"
+      ],
+      "example": "bool Widget::event(QEvent *event)\n{\n    if (event->type() == QEvent::Close) {\n        event->accept();\n        return true;\n    }\n    return QWidget::event(event);   // 其余事件交回基类分发\n}"
+    },
+    {
+      "id": "qt-event-filter",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-17",
+      "title": "事件过滤器：installEventFilter 与返回值",
+      "tags": [
+        "事件练习"
+      ],
+      "summary": "事件过滤器让一个对象在事件到达目标之前先看一眼：watched->installEventFilter(filter) 后，目标的每个事件先过 filter 的 eventFilter。返回 true 表示拦截、事件不再送达目标；返回 false 表示放行。常用于父控件监视子控件、全局快捷键。",
+      "points": [
+        "过滤器只监视被安装的那个对象（watched），obj 参数就是它；给父对象装过滤器并不能自动监视子控件，要逐个子控件 installEventFilter",
+        "自己给自己装过滤器与重写 event() 功能重叠，二选一即可；过滤器的典型用法是监视别的控件",
+        "installEventFilter 放构造函数里，show() 之后再装会漏掉之前的事件",
+        "eventFilter 里先判 obj 与 type 再转换事件指针，如 KeyPress 时 static_cast<QKeyEvent*>，类型已验证所以安全"
+      ],
+      "pitfalls": [
+        "过滤器里 obj 恒等于被监视对象，写 obj!=this 的分支永远走不到",
+        "KeyPress 全部 return true：Tab 切换焦点等默认键盘行为也被吞，练习可以、正式界面要放行不需要的键"
+      ],
+      "example": "bool Widget::eventFilter(QObject *obj, QEvent *event)\n{\n    if (event->type() == QEvent::KeyPress) {\n        auto *ke = static_cast<QKeyEvent*>(event);\n        if (ke->key() == Qt::Key_Q) { close(); return true; }\n    }\n    return QWidget::eventFilter(obj, event);\n}"
+    },
+    {
+      "id": "qt-key-event",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-17",
+      "title": "QKeyEvent：key、text 与 modifiers",
+      "tags": [
+        "事件练习"
+      ],
+      "summary": "键盘事件 QKeyEvent 提供三个常用量：key() 是键码（Qt::Key_Q 这类枚举，判断功能键用它）、text() 是实际输入的字符（考虑大小写与输入法）、modifiers() 是 Ctrl/Alt/Shift 等修饰键状态。Alt+点击、Ctrl+点击这类组合操作靠 modifiers() 与鼠标事件配合判断。",
+      "points": [
+        "判断按了哪个功能键用 key() 与 Qt::Key_* 比较，不要用字符字面量 'Q' 硬比",
+        "text() 适合取用户输入的字符，如猜数字游戏里按数字键输入；key() 适合判断 Esc、方向键、F1 等",
+        "modifiers() 返回 Qt::KeyboardModifiers 标志位，用 & 判断：if (ke->modifiers() & Qt::ControlModifier)",
+        "键盘事件先到焦点控件，窗口想全局响应按键要保证焦点或用事件过滤器/快捷键 QShortcut"
+      ],
+      "pitfalls": [
+        "用 key()=='Q'：字符字面量数值恰好等于 Qt::Key_Q 才能碰巧工作，换键就错",
+        "只处理 KeyPress 不处理焦点：控件没焦点时按键事件根本不到"
+      ],
+      "example": "if (ke->key() == Qt::Key_Q) close();\nif ((ke->modifiers() & Qt::AltModifier) && ke->key() == Qt::Key_R) restart();"
+    },
+    {
+      "id": "qt-checked-casts",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-17",
+      "title": "带检查转换：qobject_cast、dynamic_cast 与判 type 的 static_cast",
+      "tags": [
+        "综合",
+        "薄弱点"
+      ],
+      "summary": "12 月 17 日代码里强转出现分化：旧代码的 reinterpret_cast 与 C 强转还在，但新代码开始用带检查的转换——dynamic_cast 找主窗口并判空、事件先判 type 再 static_cast。转换安全三档：qobject_cast 靠元对象系统检查（Qt 对象首选）、dynamic_cast 靠 RTTI 检查（多态类）、static_cast 只在类型已被其他条件验证时安全。",
+      "points": [
+        "qobject_cast<T*>(obj)：类型不符返回 nullptr，QObject 体系里转换 sender()、widget() 的首选，转换后判空",
+        "dynamic_cast<T*>(obj)：多态类可用，失败返回 nullptr；找主窗口这类场景能用，但 Qt 代码更惯用 qobject_cast",
+        "static_cast 只在类型已被验证时安全：如先判 event->type()==KeyPress 再 static_cast<QKeyEvent*>，验证在前、转换在后",
+        "reinterpret_cast 与 C 强转不做任何检查：对象类型不符时得到假指针，后续使用是未定义行为"
+      ],
+      "pitfalls": [
+        "setCoder 里 (QAction*)sender() 仍是无检查强转：新代码带检查、旧习惯还没改完",
+        "dynamic_cast 判空了却不 break：多个主窗口时取最后一个，意图不清"
+      ],
+      "example": "auto *edit = qobject_cast<TextEdit*>(sub->widget());\nif (!edit) return;\n// 事件转换：先验证类型\nif (event->type() == QEvent::KeyPress) {\n    auto *ke = static_cast<QKeyEvent*>(event);\n}"
+    }
+  ],
+  "quizzes": [
+    {
+      "id": "q-qt-stacked",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-11",
+      "type": "选择题",
+      "question": "用 QStackedWidget 切换页面，正确的做法是？",
+      "options": [
+        "每次点击都 new 一个新页面并 show()",
+        "页面创建一次 addWidget 入栈，点击时 setCurrentWidget 切换",
+        "把所有页面叠在一起用 raise() 提升",
+        "删除旧页面再创建新页面"
+      ],
+      "answer": 1,
+      "explanation": "入栈一次、切换显示是标准做法；重复 new 会叠加多个页面，状态也无法保留。"
+    },
+    {
+      "id": "q-qt-sender",
+      "subject": "Qt",
+      "chapter": "元对象系统",
+      "learnedAt": "2026-12-11",
+      "type": "选择题",
+      "question": "在槽函数里取得触发信号的按钮并安全转换类型，推荐写法是？",
+      "options": [
+        "reinterpret_cast<QPushButton*>(sender())",
+        "(QPushButton*)sender()",
+        "qobject_cast<QPushButton*>(sender())",
+        "dynamic_cast<QPushButton*>(this)"
+      ],
+      "answer": 2,
+      "explanation": "qobject_cast 有 Qt 元对象类型检查，转换失败返回 nullptr；reinterpret_cast 无检查。"
+    },
+    {
+      "id": "q-qt-qmap-bracket",
+      "subject": "Qt",
+      "chapter": "容器与字符串",
+      "learnedAt": "2026-12-11",
+      "type": "选择题",
+      "question": "QMap 中用 map[key] 查询一个不存在的键，会发生什么？",
+      "options": [
+        "抛异常",
+        "返回 nullptr 且不改变 map",
+        "插入一个默认值并返回它",
+        "程序崩溃"
+      ],
+      "answer": 2,
+      "explanation": "operator[] 会插入默认值（如 int 的 0），纯查询应使用 value() 或 contains()。"
+    },
+    {
+      "id": "q-qt-area-parent",
+      "subject": "Qt",
+      "chapter": "对象树与内存管理",
+      "learnedAt": "2026-12-11",
+      "type": "简答题",
+      "question": "代码中 new AreaWidget(ui->btnArea) 把父对象写成了按钮本身，为什么程序大概率还能正常运行？应该怎么改？",
+      "options": [],
+      "answer": "因为随后 addWidget 会把页面 reparent 到 QStackedWidget，父对象被纠正为栈。应改成 new AreaWidget(ui->rightMainStackWidget)，与其它页面保持一致。",
+      "explanation": "考察 addWidget 的 reparent 行为和对象树所有权。"
+    },
+    {
+      "id": "q-qt-connect",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-11",
+      "type": "简答题",
+      "question": "新式 connect 语法相比旧式 SIGNAL/SLOT 宏有什么优势？",
+      "options": [],
+      "answer": "新式语法用函数指针，编译期检查信号槽签名是否匹配，写错直接编译报错；旧式用字符串，写错只在运行时警告。且新式支持 Lambda 作槽。",
+      "explanation": "考试答法：编译期检查 + 支持 Lambda。"
+    },
+    {
+      "id": "q-qt-db-exec",
+      "subject": "Qt",
+      "chapter": "QtSql 数据库",
+      "learnedAt": "2026-12-11",
+      "type": "选择题",
+      "question": "用 db.exec() 执行一个包含多条 SQL 语句的脚本文件，正确处理是？",
+      "options": [
+        "直接整段传入 exec 即可",
+        "按分号拆成单条语句逐条执行",
+        "把脚本改成一行再执行",
+        "用 QTextEdit 显示后自动执行"
+      ],
+      "answer": 1,
+      "explanation": "QSqlDatabase::exec 一次执行一条语句，脚本需拆分后逐条执行并逐条判错。"
+    },
+    {
+      "id": "q-qt-filedialog",
+      "subject": "Qt",
+      "chapter": "文件与对话框",
+      "learnedAt": "2026-12-11",
+      "type": "选择题",
+      "question": "QFileDialog::getOpenFileName 用户点击取消时返回什么？",
+      "options": [
+        "nullptr",
+        "空字符串",
+        "上次选择的文件路径",
+        "抛出异常"
+      ],
+      "answer": 1,
+      "explanation": "取消返回空串，使用前必须判空（isEmpty/length==0）。"
+    },
+    {
+      "id": "q-qt-lazy",
+      "subject": "Qt",
+      "chapter": "对象树与内存管理",
+      "learnedAt": "2026-12-11",
+      "type": "简答题",
+      "question": "导航页面为什么采用懒加载（首次点击才创建）？有什么副作用？",
+      "options": [],
+      "answer": "避免程序启动时创建全部页面，启动更快、内存更省；副作用是页面只创建一次，输入内容和状态会被保留，切换回来还在。",
+      "explanation": "懒加载 + 状态保留是这个设计的两个要点。"
+    },
+    {
+      "id": "q-qt-remove-rows",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-14",
+      "type": "选择题",
+      "question": "删除表格多行时，按原行号从小到大依次 removeRow 会有什么问题？",
+      "options": [
+        "没有问题",
+        "删掉一行后后面行号前移，会删错行",
+        "会触发数据库事务回滚",
+        "QSet 会自动修正行号"
+      ],
+      "answer": 1,
+      "explanation": "行号是动态位置，删一行后续行上移。应按行号从大到小删，或收集后逆序处理。"
+    },
+    {
+      "id": "q-qt-data-perf",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-14",
+      "type": "简答题",
+      "question": "在 EmpController::data() 里每次都调用 getDeptId2Text() 重新查数据库，有什么问题？怎么改？",
+      "options": [],
+      "answer": "data() 在表格绘制时被频繁调用（每个单元格、每次刷新），每次查库建映射表性能差且日志刷屏。应把映射表缓存起来，只在部门数据变化或首次需要时刷新，data() 只做查表。",
+      "explanation": "考察 data() 的调用频率与缓存意识。"
+    },
+    {
+      "id": "q-qt-inline-var",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-14",
+      "type": "选择题",
+      "question": "头文件里写 inline QSqlDatabase db; 能被多个 .cpp 包含而不重定义，前提是？",
+      "options": [
+        "使用 C++11",
+        "使用 C++17 或更高标准",
+        "加了头文件卫士",
+        "db 是 static 的"
+      ],
+      "answer": 1,
+      "explanation": "内联变量是 C++17 特性，.pro 里 CONFIG 需 c++17。"
+    },
+    {
+      "id": "q-qt-manual-submit",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-14",
+      "type": "选择题",
+      "question": "QSqlTableModel 设置 OnManualSubmit 后，用户改了单元格但没点提交，数据库会怎样？",
+      "options": [
+        "立即更新",
+        "不更新，修改缓存在模型里，submitAll 后才写回",
+        "自动回滚并关闭连接",
+        "只更新第一行"
+      ],
+      "answer": 1,
+      "explanation": "OnManualSubmit 下所有增删改先缓存，submitAll 统一提交，失败看 lastError。"
+    },
+    {
+      "id": "q-qt-setdata-zero",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-14",
+      "type": "简答题",
+      "question": "setData 里 deptName2Id[deptName] 当部门名不存在时会发生什么？应怎么改？",
+      "options": [],
+      "answer": "QMap 的 [] 会插入默认值 0，部门被写成 id=0 且不报错。应改用 value(deptName,-1)，查不到就返回 false 拒绝保存。",
+      "explanation": "和 QMap [] 副作用同一考点，出现在真实业务代码里。"
+    },
+    {
+      "id": "q-qt-qrand-seed",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-15",
+      "type": "选择题",
+      "question": "猜数字游戏用 qrand()%90+10 生成目标数且没设种子，每次启动程序会出现什么现象？",
+      "options": [
+        "目标数每次都不同",
+        "目标数序列每次都相同",
+        "目标数固定为 10",
+        "程序崩溃"
+      ],
+      "answer": 1,
+      "explanation": "qrand 是伪随机序列，默认种子相同则序列相同；应改 QRandomGenerator::global()->bounded(10,100)，自动播种。"
+    },
+    {
+      "id": "q-qt-grid-pos",
+      "subject": "Qt",
+      "chapter": "布局管理",
+      "learnedAt": "2026-12-15",
+      "type": "选择题",
+      "question": "12 个按钮放进 3 列的 QGridLayout，第 i 个按钮（从 0 数）的行列是？",
+      "options": [
+        "行 i%3，列 i/3",
+        "行 i/3，列 i%3",
+        "行 i，列 3",
+        "行 3，列 i"
+      ],
+      "answer": 1,
+      "explanation": "整除得行、取余得列：i/3 是行号，i%3 是列号。"
+    },
+    {
+      "id": "q-qt-stacked-layout-vs-widget",
+      "subject": "Qt",
+      "chapter": "布局管理",
+      "learnedAt": "2026-12-15",
+      "type": "选择题",
+      "question": "QStackedLayout 与 QStackedWidget 的区别是？",
+      "options": [
+        "没有区别",
+        "前者是布局、后者是控件，切换思想相同",
+        "前者只能放图片",
+        "后者不能切换页面"
+      ],
+      "answer": 1,
+      "explanation": "QStackedLayout 是布局管理器，QStackedWidget 是带布局的控件；都用 setCurrentIndex/setCurrentWidget 切换。"
+    },
+    {
+      "id": "q-qt-pixmap-null",
+      "subject": "Qt",
+      "chapter": "图片处理",
+      "learnedAt": "2026-12-15",
+      "type": "选择题",
+      "question": "QPixmap 加载不存在的图片文件后直接 setPixmap 给 QLabel，结果是？",
+      "options": [
+        "程序崩溃",
+        "弹出错误对话框",
+        "标签空白且无任何提示",
+        "显示默认图片"
+      ],
+      "answer": 2,
+      "explanation": "加载失败返回空 QPixmap，不判 isNull 就静默空白；应判空并提示路径问题。"
+    },
+    {
+      "id": "q-qt-timer-restart",
+      "subject": "Qt",
+      "chapter": "定时器",
+      "learnedAt": "2026-12-15",
+      "type": "简答题",
+      "question": "图片轮播手动切图时为什么要先 timer->stop() 再 timer->start()？start() 不带参数是什么意思？",
+      "options": [],
+      "answer": "重置计时，避免刚手动切图就被定时器立刻切走；start() 不带参数沿用上一次 start(3000) 的间隔。",
+      "explanation": "考察 QTimer 的间隔保存与手动/自动播放的配合。"
+    },
+    {
+      "id": "q-qt-qmap-order",
+      "subject": "Qt",
+      "chapter": "布局管理",
+      "learnedAt": "2026-12-15",
+      "type": "简答题",
+      "question": "QMap<QString,QPushButton*> 先插入数字键 0~9 再插入「重来」「退出」，遍历 keys() 时按钮在网格中的顺序由什么决定？",
+      "options": [],
+      "answer": "由 key 的排序决定而非插入顺序：QMap 按 key 升序，数字键在前、中文键在后，所以网格里数字在前两行多、「退出」「重来」在最后。",
+      "explanation": "考察 QMap 有序容器的遍历顺序。"
+    },
+    {
+      "id": "q-qt-indicator-entry",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-15",
+      "type": "简答题",
+      "question": "图片轮播有自动轮播、左右按钮、点圆点三种切图方式，为什么要把切图收拢到一个 showPic(index) 入口？",
+      "options": [],
+      "answer": "当前图片与高亮圆点是同一状态（当前序号）的两种显示。若每个入口各自换图又各自刷圆点，容易漏同步，出现图与圆点对不上。单一入口里同时完成换图和刷圆点，各切图路径只负责算目标序号，任何路径切图后两处显示永远一致。",
+      "explanation": "考察状态同步：同一状态的多种显示必须由同一处代码统一更新。"
+    },
+    {
+      "id": "q-qt-lambda-capture",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-15",
+      "type": "选择题",
+      "question": "循环给 13 个圆点按钮连接点击信号，Lambda 写成 [this,&i]{ showPic(i); }，运行后点击任意圆点的结果是？",
+      "options": [
+        "每个圆点跳到自己对应的图片",
+        "所有圆点都跳到序号 13（越界）",
+        "编译报错，Lambda 不能捕获循环变量",
+        "点击无反应，信号未连接"
+      ],
+      "answer": 1,
+      "explanation": "按引用捕获共享同一个 i，循环结束后 i 等于 PIC_SIZE=13，所有圆点点击都传 13 越界。必须按值捕获 [this,i]，每个圆点保存自己的序号。"
+    },
+    {
+      "id": "q-qt-shadow-build",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-15",
+      "type": "选择题",
+      "question": "Qt Creator 里运行图片轮播，图片纯白且不报错，照片放在工程目录的 pic 文件夹，代码用 applicationDirPath() 拼路径。最可能的原因是？",
+      "options": [
+        "QPixmap 不支持 jpg 格式",
+        "影子构建下 exe 在 build 目录，applicationDirPath() 指向 exe 目录而非工程目录，拼出的路径不存在，QPixmap 加载失败只返回空图",
+        "QLabel 没有设置大小",
+        "定时器未启动"
+      ],
+      "answer": 1,
+      "explanation": "影子构建分离源码与构建产物；QPixmap 失败不报错只返回空图，必须 isNull() 判空并打印实际路径定位。"
+    },
+    {
+      "id": "q-qt-qrc-resource",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-15",
+      "type": "简答题",
+      "question": "用 .qrc 资源系统加载图片（:/pic/1.jpg）与用 exe 目录拼文件路径相比，好在哪、代价是什么？",
+      "options": [],
+      "answer": "资源在构建时被 rcc 编译进 exe，运行时从资源系统读取，不依赖 exe 与图片文件夹的相对位置，不受影子构建影响，部署时不用带图片文件夹。代价是 exe 体积变大，且替换图片后必须重新编译。",
+      "explanation": "考察 Qt 资源系统的适用场景与代价。"
+    },
+    {
+      "id": "q-qt-timer-early-return",
+      "subject": "Qt",
+      "chapter": "定时器",
+      "learnedAt": "2026-12-16",
+      "type": "简答题",
+      "question": "图片轮播的 changePic 里先还原旧高亮、timer->stop()，然后解析数字失败时直接 return。会发生什么？应怎么改？",
+      "options": [],
+      "answer": "return 前旧高亮已还原、定时器已停且没重启，自动轮播永久停住，指示器还停在无高亮状态。改法：把解析与校验放到任何状态修改之前，校验通过再统一收尾；或在 return 前恢复高亮并 timer->start()。更稳妥的是先算出并校验 newIndex，全部通过后才改样式、切图、重启定时器。",
+      "explanation": "考察提前 return 时的收尾义务：函数中途退出必须把已改的状态恢复，或把校验前置。"
+    },
+    {
+      "id": "q-qt-qaction-shared",
+      "subject": "Qt",
+      "chapter": "主窗口与动作",
+      "learnedAt": "2026-12-16",
+      "type": "选择题",
+      "question": "同一个 QAction 同时放在菜单和工具栏，点击菜单项与点击工具栏按钮的关系是？",
+      "options": [
+        "两条独立路径，各连各的槽",
+        "发出同一个 triggered 信号，走同一个槽；禁用该动作时两处同时变灰",
+        "只有菜单点击有效，工具栏只是显示",
+        "工具栏点击先触发菜单再触发槽"
+      ],
+      "answer": 1,
+      "explanation": "QAction 把文字、图标、快捷键与 triggered 信号打包成一个动作，菜单与工具栏只是它的两种呈现，状态与触发统一。"
+    },
+    {
+      "id": "q-qt-modified-star",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-16",
+      "type": "选择题",
+      "question": "文档标题写成「新文件_1[*]」，编辑后标题显示星号、保存后星号消失，靠的是什么机制？",
+      "options": [
+        "每次编辑手动改标题字符串加星号",
+        "[*] 是 Qt 占位符，setWindowModified(true) 时显示星号、false 时消失",
+        "QTextEdit 自动改窗口标题",
+        "保存时把标题里的星号删掉"
+      ],
+      "answer": 1,
+      "explanation": "[*] 占位符与 windowModified 状态绑定；textChanged 时 setWindowModified(true)，保存成功后 setWindowModified(false)。"
+    },
+    {
+      "id": "q-qt-qrc-path",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-16",
+      "type": "选择题",
+      "question": "icons.qrc 里 prefix=\"/\" 且有 <file>icons/F4.ico</file>，代码里取这个图标的正确路径是？",
+      "options": [
+        "icons/F4.ico",
+        "./icons/F4.ico",
+        ":/icons/F4.ico",
+        "qrc:/icons/F4.ico"
+      ],
+      "answer": 2,
+      "explanation": "资源路径以 :/ 开头，后接 prefix 与文件相对路径；prefix 为 / 时即 :/icons/F4.ico。"
+    },
+    {
+      "id": "q-qt-active-subwindow",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-16",
+      "type": "简答题",
+      "question": "多文档编辑器点「保存」时，主窗口怎样找到要保存的那个文档？要注意哪两个判空？",
+      "options": [],
+      "answer": "用 ui->mdiArea->activeSubWindow() 取当前活动子窗口，再取其 widget() 得到文档控件并调 saveFile()。判空一：没有打开的文档时 activeSubWindow() 为 nullptr；判空二：widget() 转换应用 qobject_cast<TextEdit*> 并判空，不要用 reinterpret_cast 无检查强转。",
+      "explanation": "考察 QMdiArea 当前文档的取法与类型转换安全。"
+    },
+    {
+      "id": "q-qt-closeevent-accept",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-16",
+      "type": "简答题",
+      "question": "TextEdit::closeEvent 里写 this->saveFile(); this->close(); 有什么问题？正确的关闭写法是什么？",
+      "options": [],
+      "answer": "在 closeEvent 里再调 close() 会再次触发 closeEvent 形成递归；且保存被取消时窗口照样关闭，内容丢失。正确写法：closeEvent 里按保存结果决定 event->accept()（允许关闭）或 event->ignore()（阻止关闭），saveFile 要返回是否保存成功，取消时 ignore，且不在 closeEvent 里调 close()。",
+      "explanation": "考察事件处理函数的 accept/ignore 机制与关闭链的数据安全。"
+    },
+    {
+      "id": "q-qt-mdi-window-slots",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-17",
+      "type": "选择题",
+      "question": "多文档编辑器里「平铺」「层叠」两个菜单动作，正确的接法是？",
+      "options": [
+        "自己计算每个子窗口的位置和大小逐个 setGeometry",
+        "connect 到 QMdiArea 的 tileSubWindows/cascadeSubWindows 槽",
+        "connect 到 QMainWindow 的对应槽",
+        "在每个 TextEdit 里各自处理"
+      ],
+      "answer": 1,
+      "explanation": "QMdiArea 自带平铺、层叠、切换子窗口的槽，动作直接 connect 过去即可，不需要自己算布局。"
+    },
+    {
+      "id": "q-qt-close-all-chain",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-17",
+      "type": "简答题",
+      "question": "关闭全部文档时为什么要逐个调用子窗口的 close() 而不是直接 delete？主窗口 closeEvent 循环关闭子窗口后还要做什么检查？",
+      "options": [],
+      "answer": "逐个 close() 会触发每个文档的 closeEvent 保存确认链，用户取消保存时该文档能阻止关闭；直接 delete 绕过确认、内容直接丢失。主窗口 closeEvent 循环后要检查是否还有子窗口未关掉：有则 event->ignore() 阻止主窗口关闭，全部关掉才 accept()。",
+      "explanation": "考察关闭链的完整性：子窗口的拒绝必须能传导到主窗口。"
+    },
+    {
+      "id": "q-qt-context-menu-exec",
+      "subject": "Qt",
+      "chapter": "常用控件",
+      "learnedAt": "2026-12-17",
+      "type": "选择题",
+      "question": "重写 contextMenuEvent 时，标准右键菜单的正确弹出方式是？",
+      "options": [
+        "menu->show() 后不释放",
+        "menu->exec(event->globalPos()) 后 delete menu",
+        "menu->exec(event->pos()) 后 delete menu",
+        "把菜单 addWidget 到布局里显示"
+      ],
+      "answer": 1,
+      "explanation": "exec 用全局坐标模态弹出；createStandardContextMenu 返回的菜单归调用者所有，用完要 delete。pos() 是控件内坐标，会弹错位置。"
+    },
+    {
+      "id": "q-qt-translator-load",
+      "subject": "Qt",
+      "chapter": "国际化",
+      "learnedAt": "2026-12-17",
+      "type": "简答题",
+      "question": "QTranslator 加载 en.qm 后界面还是中文，可能的原因有哪些？.ts 与 .qm 是什么关系？",
+      "options": [],
+      "answer": ".ts 是 lupdate 从 tr() 与 .ui 收集的待译文本文件，翻译后用 lrelease 编译成二进制 .qm 供运行时加载。界面没变中文常见原因：load 路径错且未判返回值静默失败（影子构建下 exe 在 build 的 debug 里，translations 子目录不存在）；.ts 里条目 unfinished 未译完；字符串没用 tr() 包住没被收集；installTranslator 在建窗口之后。",
+      "explanation": "考察国际化链路与加载失败的排查顺序。"
+    },
+    {
+      "id": "q-qt-textstream-codec",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-17",
+      "type": "选择题",
+      "question": "用 QTextStream 按 GB18030 读中文文件，正确的写法是？",
+      "options": [
+        "file.readAll() 后直接 setText",
+        "QTextStream stream(&file); stream.setCodec(\"GB18030\"); QString t = stream.readAll();",
+        "QString::fromUtf8(file.readAll())",
+        "stream.setCodec(\"UTF-8\") 后 readAll"
+      ],
+      "answer": 1,
+      "explanation": "QTextStream 的 setCodec 指定编解码器，readAll 把文件字节按该编码解成 Unicode；写文件时同样 setCodec 后 operator<<。"
+    },
+    {
+      "id": "q-qt-codec-switch-open-doc",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-17",
+      "type": "简答题",
+      "question": "编辑器切换编码后，已打开的文档内容为什么不会自动变成新编码显示？正确处理是什么？",
+      "options": [],
+      "answer": "已打开文档的文字已经是按旧编码解码后的 Unicode，改编码设置不会改变已有文字。正确处理：文档记住自己的编码，切换时回磁盘重读原始字节按新编码重新解码；文档有未保存修改时不能重读（会冲掉内容），只改编码名、保存时按新编码写出。",
+      "explanation": "考察编解码是字节与 Unicode 的转换，切换编码必须回到字节层重做。"
+    },
+    {
+      "id": "q-qt-event-return-true",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-17",
+      "type": "选择题",
+      "question": "重写 QWidget::event() 时无条件 return true 且不调用基类 event()，后果是？",
+      "options": [
+        "事件被更快处理",
+        "全部事件被吞，绘制、鼠标等默认分发不再执行，窗口行为异常",
+        "窗口自动关闭",
+        "没有任何影响"
+      ],
+      "answer": 1,
+      "explanation": "event() 的默认实现负责按类型分发到 paintEvent、mousePressEvent 等具体处理函数；return true 表示已处理，不调基类等于截断分发。"
+    },
+    {
+      "id": "q-qt-eventfilter-order",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-17",
+      "type": "简答题",
+      "question": "事件过滤器 eventFilter 与目标对象的 event() 谁先执行？eventFilter 返回 true 和 false 分别意味着什么？",
+      "options": [],
+      "answer": "事件先过过滤器的 eventFilter，再到目标对象的 event()。返回 true 表示事件被拦截、不再送达目标；返回 false 表示放行、继续送达目标的 event()。过滤器只监视被 installEventFilter 的那个对象。",
+      "explanation": "考察过滤器的拦截语义与监视范围。"
+    },
+    {
+      "id": "q-qt-keyevent-parts",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-17",
+      "type": "选择题",
+      "question": "判断用户是否按了 Q 键并同时按住 Ctrl，正确的一组判断是？",
+      "options": [
+        "ke->text()==\"Q\" 且 ke->key()==Qt::ControlModifier",
+        "ke->key()==Qt::Key_Q 且 (ke->modifiers() & Qt::ControlModifier)",
+        "ke->key()=='Q' 且 ke->text() 包含 Ctrl",
+        "ke->modifiers()==Qt::Key_Q"
+      ],
+      "answer": 1,
+      "explanation": "key() 给键码用 Qt::Key_* 比较，modifiers() 给修饰键标志位用 & 判断；text() 是输入字符，不适合判断功能键与修饰键。"
+    },
+    {
+      "id": "q-qt-checked-cast-kinds",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-17",
+      "type": "简答题",
+      "question": "qobject_cast、dynamic_cast、static_cast、reinterpret_cast 在转换 QObject 指针时各有什么特点？事件指针转换为什么可以用 static_cast？",
+      "options": [],
+      "answer": "qobject_cast 靠元对象系统做运行时检查，类型不符返回 nullptr，QObject 转换首选；dynamic_cast 靠 RTTI 检查多态类，失败返回 nullptr；static_cast 不做运行时检查，只在类型已被其他条件验证时安全；reinterpret_cast 完全无检查，类型不符得到假指针是未定义行为。事件指针先判 event->type()==KeyPress 已验证类型，之后 static_cast<QKeyEvent*> 安全。",
+      "explanation": "考察四种转换的安全等级与各自适用条件。"
+    }
+  ],
+  "code": [
+    {
+      "id": "code-qt-open-right",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-13",
+      "title": "员工管理系统：openRightWidget 页面切换",
+      "description": "四个导航按钮共用槽函数 openRightWidget：sender() 分流、QMap 映射、懒加载创建页面、addWidget 入栈、setCurrentWidget 切换。找出其中的小问题并说明改法。",
+      "starter": "void EmpManagerSystemWidget::openRightWidget()\n{\n    QPushButton *currentBtn = reinterpret_cast<QPushButton*>(sender());\n    switch (btnToIndex[currentBtn]) {\n    case 3:\n        if (btnToWidgets[ui->btnArea] == nullptr) {\n            btnToWidgets[ui->btnArea] = new AreaWidget(ui->btnArea);\n            ui->rightMainStackWidget->addWidget(btnToWidgets[ui->btnArea]);\n            btnToWidgets[ui->btnArea]->show();\n        }\n        break;\n    // case 1/2/4 类似\n    }\n    ui->rightMainStackWidget->setCurrentWidget(btnToWidgets[currentBtn]);\n}",
+      "solution": "// 改法要点：\n// 1. reinterpret_cast 改 qobject_cast<QPushButton*>(sender())\n// 2. AreaWidget 父对象改 ui->rightMainStackWidget（原写成按钮自己）\n// 3. btnToIndex[currentBtn] 改 btnToIndex.value(currentBtn, -1)，避免插入默认值\n// 4. show() 可删，显示由 QStackedWidget 统一管理",
+      "explanation": "主框架逻辑正确：多对一信号槽 + QMap 映射 + 懒加载 + 入栈切换。问题都在细节：类型转换安全性、父对象笔误、QMap [] 副作用。"
+    },
+    {
+      "id": "code-qt-sysreset-todo",
+      "subject": "Qt",
+      "chapter": "QtSql 数据库",
+      "learnedAt": "2026-12-13",
+      "title": "员工管理系统：重置系统页（已实现，找错）",
+      "description": "SysResetWidget 已实现：选 SQL 脚本、连接 MySQL、exec 执行、日志显示。找出其中至少 3 个问题并说明改法。",
+      "starter": "void SysResetWidget::doSQLReset()\n{\n    ui->textEdit->clear();\n    if (file.fileName().length() == 0) { /* 红色提示 */ return; }\n    if (file.open(QIODevice::ReadOnly | QIODevice::Text))\n    {\n        sqlCmd = file.readAll();\n        if (sqlCmd.length() > 0)\n        {\n            ui->btnOpenDB->clicked();   // 该槽里 file.setFileName(\"\")\n            if (db.isOpen())\n            {\n                QSqlQuery query = db.exec(sqlCmd);\n                if (query.lastError().type() == QSqlError::NoError)\n                    ui->textEdit->append(\"<b style='color:red'>数据库重置成功</b>\");\n            }\n        }\n        return;\n    }\n    // open 失败：无任何提示\n}",
+      "solution": "// 问题与改法：\n// 1. exec 整段脚本：QMYSQL 往往能跑通多语句，但后续语句的错误未必当下反映在 lastError 上，且 DDL 隐式提交会半截生效；应拆分逐条执行，失败即停并报告第几条\n// 2. file 未 close：执行完 close()，否则第二次 open 失败\n// 3. open 失败无提示：补 else 显示 file.errorString()\n// 4. btnOpenDB 槽里 setFileName(\"\") 清掉已选文件：去掉这行，连接判断独立成函数\n// 5. 成功提示误用红色；sqlCmd 原样 append 会被当 HTML，应转义",
+      "explanation": "功能骨架完整（判空、判 open、判 lastError 都有），问题集中在资源释放、错误分支完整性和整段 exec 的错误定位（单语句限制是 SQLite 的，QMYSQL 的风险在半截生效与假成功）。"
+    },
+    {
+      "id": "code-qt-emp-crud",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-14",
+      "title": "员工管理系统：员工页增删改查",
+      "description": "EmpWidget 用 EmpController（重写 data/setData 做部门映射）+ QTableView + 三个委托实现员工表增删改。分析删除多行与 data() 性能两个问题。",
+      "starter": "void EmpWidget::doDelete()\n{\n    QSet<int> rows;\n    for (const auto &index : selectionModel->selectedIndexes())\n        rows.insert(index.row());\n    for (const int &row : rows)\n        model->removeRow(row);   // QSet 无序，且删行后行号前移\n    ui->btnSubmit->clicked();\n    ui->btnFlush->clicked();\n}\n\nQVariant EmpController::data(const QModelIndex &idx, int role) const\n{\n    if (idx.column() == 3 && role == Qt::DisplayRole)\n    {\n        MysqlOpen::getDeptId2Text(deptId2Text);  // 每次显示都查库\n        return deptId2Text[QSqlTableModel::data(idx, role).toInt()];\n    }\n    return QSqlTableModel::data(idx, role);\n}",
+      "solution": "// 改法：\n// 1. 删除：把 rows 排序后从大到小 removeRow，避免行号前移删错\n// 2. data()：映射表只在部门变化时刷新并缓存，data() 只查表不查库\n// 3. deptId2Text[...] 改 value(id, \"未知部门\")，避免插入默认值",
+      "explanation": "MVC 分层是对的：Model 负责数据转换，View 负责显示，委托负责编辑方式。问题在行号动态性和 data() 的高频调用特性。"
+    },
+    {
+      "id": "code-qt-guess-game",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-15",
+      "title": "猜数字游戏：随机数与 sender 转换找错",
+      "description": "LayoutWidget 用 QMap 管 12 个按钮、共用 playGame 槽、globalText 攒两位判定。找出随机数与类型转换两个问题并说明改法。",
+      "starter": "void LayoutWidget::reGame()\n{\n    globalData = qrand() % 90 + 10;   // 没设种子\n}\n\nvoid LayoutWidget::playGame()\n{\n    QPushButton *currentBtn = reinterpret_cast<QPushButton*>(this->sender());\n    if (globalText.size() != 2) {\n        globalText += currentBtn->text();\n        lcdNumber->display(globalText);\n    }\n    // 攒满 2 位后判定大小\n}",
+      "solution": "// 改法：\n// 1. 随机数改 QRandomGenerator::global()->bounded(10, 100)，自动播种且 Qt6 可用\n// 2. reinterpret_cast 改 qobject_cast<QPushButton*>(sender())，失败返回 nullptr 先判空\n// 3. 顺手修：leftLayout 只 new 一次；输入首位为 0 时给提示（目标是两位数）",
+      "explanation": "布局与状态机逻辑正确；问题在旧式随机数的种子与强转的类型安全。"
+    },
+    {
+      "id": "code-qt-pics-carousel",
+      "subject": "Qt",
+      "chapter": "图片处理",
+      "learnedAt": "2026-12-15",
+      "title": "图片轮播：加载判空与缩放找错",
+      "description": "PicsWidget 用 QStackedLayout 叠 13 张图片、QTimer 每 3 秒自动切图。找出图片显示与路径处理的问题并说明改法。",
+      "starter": "for (int i = 0; i < PIC_SIZE; i++)\n{\n    pics[i] = new QLabel(this);\n    pics[i]->setPixmap(QPixmap(picsPath + QString(\"%1.jpg\").arg(i+1)));\n    labelsLayout->addWidget(pics[i]);\n}\n// picsPath = qApp->applicationDirPath() + \"/pic/\"",
+      "solution": "// 改法：\n// 1. 先 QPixmap pm(path); if (pm.isNull()) 显示「图片加载失败」占位文字\n// 2. setPixmap 前 pm.scaled(窗口大小, Qt::KeepAspectRatio, Qt::SmoothTransformation)\n// 3. 回绕逻辑合并为 (current+1)%PIC_SIZE，autoPlay 与 changePic 共用一个 nextPic(step) 函数\n// 4. sender 强转改 qobject_cast",
+      "explanation": "轮播骨架完整（定时、回绕、手动重置计时都有）；问题在图片资源的健壮性处理。"
+    },
+    {
+      "id": "code-qt-pics-qrc",
+      "subject": "Qt",
+      "chapter": "图片处理",
+      "learnedAt": "2026-12-15",
+      "title": "图片轮播改 .qrc 资源版：根治路径问题",
+      "description": "小圆点版轮播现在靠启动时逐个试候选路径找 pic 文件夹，工程改名就要改代码。把它改成 .qrc 资源版：写出 pics.qrc、.pro 要加的行、代码里路径的改法，并说明为什么改完不受影子构建影响。",
+      "starter": "// 现在的临时解法：逐个试候选路径，写死了工程文件夹名\nQStringList candidates = {\n    qApp->applicationDirPath() + \"/pic/\",\n    qApp->applicationDirPath() + \"/../../1215-003/pic/\"\n};\n// 照片在工程目录 pic/ 下，共 13 张：1.jpg ~ 13.jpg",
+      "solution": "// 1. 工程根目录建 pics.qrc：\n// <RCC><qresource prefix=\"/pic\">\n//   <file alias=\"1.jpg\">pic/1.jpg</file> ... 共 13 张\n// </qresource></RCC>\n// 2. .pro 加一行：RESOURCES += pics.qrc\n// 3. 代码删掉候选路径查找，picsPath 改为 \":/pic/\"，加载写法不变，isNull() 判空保留\n// 4. 运行 qmake 后重新构建\n// 原理：rcc 把图片编译进 exe，:/ 前缀从资源系统读取，不走文件系统，\n// exe 在哪个 build 目录、pic 文件夹在哪都不影响；代价是 exe 变大、换图要重编译。",
+      "explanation": "候选路径法能跑但脆弱；资源系统是 Qt 给外部资源的标准根治办法，判空提示要保留，漏登记哪张图一眼可见。"
+    },
+    {
+      "id": "code-qt-closeevent-fix",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-16",
+      "title": "closeEvent 递归与保存取消丢数据改错",
+      "description": "下面是多文档编辑器文档类的关闭处理。指出两处问题并改好：关窗口时在 closeEvent 里又调了 close()；保存对话框点取消后窗口仍关闭、内容丢失。改动包括 saveFile 的返回类型。",
+      "starter": "void TextEdit::saveFile() { /* 保存被取消时直接 return，无返回值 */ }\n\nvoid TextEdit::closeEvent(QCloseEvent *event)\n{\n    this->saveFile();\n    this->close();  // 问题行\n}",
+      "solution": "// saveFile 改为 bool：保存成功或无需保存返回 true，取消或失败返回 false\nbool TextEdit::saveFile() {\n    if (!isWindowModified()) return true;\n    if (file.fileName().isEmpty()) {\n        QString fn = QFileDialog::getSaveFileName(this, \"保存\", QDir::homePath());\n        if (fn.isEmpty()) return false;  // 取消\n        file.setFileName(fn);\n    }\n    if (!file.open(QIODevice::Text | QIODevice::WriteOnly)) return false;\n    file.write(toPlainText().toUtf8());\n    file.close();\n    setWindowModified(false);\n    return true;\n}\n\nvoid TextEdit::closeEvent(QCloseEvent *event)\n{\n    if (saveFile())\n        event->accept();   // 保存成功，允许关闭\n    else\n        event->ignore();   // 取消保存，阻止关闭\n    // 不要在 closeEvent 里调 close()，那会再次触发 closeEvent\n}",
+      "explanation": "closeEvent 靠 accept/ignore 决定关不关；在里面调 close() 是递归，保存结果不回传则取消也关、数据必丢。"
+    },
+    {
+      "id": "code-qt-textedit-ctor-fix",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-16",
+      "title": "文档类构造重载与 count 重号改错",
+      "description": "TextEdit 有两个构造重载，带 text 的那个没把 text 显示出来；static count 既统计存活文档数又给新文件编号，关掉中间文档后新文件会重号。指出并改好这两处。",
+      "starter": "TextEdit::TextEdit(const QString &text, QWidget *parent) : QTextEdit(parent)\n{\n    file.setFileName(\"\");\n    count++;\n    // text 从未显示\n}\n// newFile 里编号：setWindowTitle(\"新文件_\" + QString::number(count) + \"[*]\");\n// 析构里 count--",
+      "solution": "TextEdit::TextEdit(const QString &text, QWidget *parent) : QTextEdit(parent)\n{\n    file.setFileName(\"\");\n    count++;\n    setText(text);  // 把传入文本显示出来\n    // 注意：setText 会发 textChanged，若已连接修改标记需在连接前调用或事后 setWindowModified(false)\n}\n// 编号与存活数分开：另设只增不减的序号\n// 头文件：inline static int count = 0; inline static int seq = 0;\n// newFile 里：setWindowTitle(\"新文件_\" + QString::number(++seq) + \"[*]\");\n// count 只统计当前打开的文档数，seq 只管编号不重号",
+      "explanation": "构造参数必须被使用；一个变量不能既当存活计数又当历史序号，关中间文档后必然重号。"
+    },
+    {
+      "id": "code-qt-cast-fix",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-16",
+      "title": "四处无检查强转改 qobject_cast（跨项目找错）",
+      "description": "下面四行分别来自员工导航、猜数字、图片轮播、多文档编辑器四个项目，写法不同、问题相同。指出问题并改成安全写法，说明槽被直接调用、以及子窗口控件类型不符时还会发生什么。",
+      "starter": "// 员工导航 openRightWidget\nQPushButton *currentBtn = reinterpret_cast<QPushButton*>(this->sender());\n// 猜数字 playGame\nQPushButton *currentBtn = reinterpret_cast<QPushButton*>(sender());\n// 图片轮播 changePic\nQPushButton *btn = (QPushButton*) this->sender();\n// 多文档编辑器 saveFile\nTextEdit *edit = reinterpret_cast<TextEdit*>(subWindow->widget());",
+      "solution": "// 四处统一改：\nauto *btn = qobject_cast<QPushButton*>(sender());\nif (!btn) return;\nauto *edit = qobject_cast<TextEdit*>(subWindow->widget());\nif (!edit) return;\n// qobject_cast 靠元对象系统做运行时类型检查，类型不符返回 nullptr 可判空；\n// reinterpret_cast 与 C 强转无检查，对象类型不符时得到假指针，后续使用是未定义行为。\n// 槽被直接调用（非信号触发）时 sender() 为 nullptr，不判空就调用 text() 会崩溃。",
+      "explanation": "同一习惯在三个项目出现三次，是目前最清楚的薄弱点信号；改法只有两行，写新页面时直接套。"
+    },
+    {
+      "id": "code-qt-closeevent-cancel",
+      "subject": "Qt",
+      "chapter": "多文档与文件",
+      "learnedAt": "2026-12-17",
+      "title": "closeEvent 补 Cancel 与 saveFile 返回值改错",
+      "description": "下面是 12 月 17 日版的关闭链：递归已去掉，但点 Yes 后在保存对话框里取消，窗口照样关闭丢内容。指出问题并改成三按钮版。",
+      "starter": "void TextEdit::saveFile()   // void：调用方不知道保存成没成功\n{\n    if (file.fileName().isEmpty()) {\n        QString fn = QFileDialog::getSaveFileName(this, \"保存\", QDir::homePath());\n        if (fn.isEmpty()) return;   // 用户取消：直接返回\n        file.setFileName(fn);\n    }\n    // 写盘...\n}\nvoid TextEdit::closeEvent(QCloseEvent *event)\n{\n    if (isWindowModified()) {\n        auto *box = new QMessageBox(QMessageBox::Question, \"确认\", \"是否保存？\",\n                                    QMessageBox::Yes | QMessageBox::No);\n        if (box->exec() == QMessageBox::Yes) saveFile();\n    }\n    // 没有 Cancel，也没有 accept/ignore\n}",
+      "solution": "bool TextEdit::saveFile()   // 返回是否保存成功\n{\n    if (!isWindowModified()) return true;\n    if (file.fileName().isEmpty()) {\n        QString fn = QFileDialog::getSaveFileName(this, \"保存\", QDir::homePath());\n        if (fn.isEmpty()) return false;   // 取消 = 没保存成功\n        file.setFileName(fn);\n    }\n    QFile f(file.fileName());\n    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) return false;\n    f.write(toPlainText().toUtf8());\n    f.close();\n    setWindowModified(false);\n    return true;\n}\nvoid TextEdit::closeEvent(QCloseEvent *event)\n{\n    if (!isWindowModified()) { event->accept(); return; }\n    auto btn = QMessageBox::question(this, \"保存\", \"文档已修改，是否保存？\",\n        QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);\n    if (btn == QMessageBox::Save) {\n        if (saveFile()) event->accept(); else event->ignore();\n    } else if (btn == QMessageBox::Discard) {\n        event->accept();\n    } else {\n        event->ignore();   // 取消：窗口不关，内容不丢\n    }\n}",
+      "explanation": "原版两处问题：Yes/No 两按钮没有反悔机会；saveFile 是 void，保存被取消时 closeEvent 无从知道，照样关闭。改法是 saveFile 返回 bool、三按钮、按结果 accept/ignore；QMessageBox::question 静态函数也免了 new 泄漏。"
+    },
+    {
+      "id": "code-qt-edit-menu-connect",
+      "subject": "Qt",
+      "chapter": "主窗口与动作",
+      "learnedAt": "2026-12-17",
+      "title": "编辑菜单接通与 activeEdit 抽取改错",
+      "description": "12 月 17 日版给编辑菜单动作设了图标但没有 connect，点了没反应；保存槽还用 reinterpret_cast 取文档。把编辑菜单接通并抽出 activeEdit()。",
+      "starter": "// 构造里只有图标，没有 connect\nui->actionUndo->setIcon(QIcon(\":/icons/edit_redo.png\"));\nui->actionCut->setIcon(QIcon(\":/icons/cut.png\"));\n// ...\nvoid MultEditor::saveFile()\n{\n    QMdiSubWindow *sub = ui->mdiArea->activeSubWindow();\n    if (sub) {\n        TextEdit *edit = reinterpret_cast<TextEdit*>(sub->widget());\n        edit->saveFile();\n    }\n}",
+      "solution": "// 先抽取当前文档的统一入口\nTextEdit *MultEditor::activeEdit()\n{\n    QMdiSubWindow *sub = ui->mdiArea->activeSubWindow();\n    if (!sub) return nullptr;\n    return qobject_cast<TextEdit*>(sub->widget());\n}\n// 编辑菜单转发给活动文档\nconnect(ui->actionCut, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->cut(); });\nconnect(ui->actionCopy, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->copy(); });\nconnect(ui->actionPaste, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->paste(); });\nconnect(ui->actionSelectALL, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->selectAll(); });\nconnect(ui->actionUndo, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->undo(); });\nconnect(ui->actionRedo, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->redo(); });\nconnect(ui->actionSaveAs, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->saveAsFile(); });\nvoid MultEditor::saveFile() { if (auto *e = activeEdit()) e->saveFile(); }",
+      "explanation": "QTextEdit 自带 cut/copy/paste/undo/redo/selectAll 槽，主窗口只需先取活动文档再转发；activeEdit 抽出后每个槽一行，且 qobject_cast 判空兜住无文档与类型不符。注意 actionUndo/actionRedo 的显示文字与图标互换，接通前先在 .ui 里对调回来。"
+    },
+    {
+      "id": "code-qt-translator-path",
+      "subject": "Qt",
+      "chapter": "国际化",
+      "learnedAt": "2026-12-17",
+      "title": "翻译文件加载判空与路径改错",
+      "description": "12 月 17 日版 main 里加载 en.qm 不判返回值，路径指向 exe 同级 translations 目录，影子构建下多半找不到，英文界面静默不生效。改成可诊断的加载。",
+      "starter": "QTranslator trans;\ntrans.load(QApplication::applicationDirPath() + \"/translations/en.qm\");\na.installTranslator(&trans);",
+      "solution": "QTranslator trans;\n// 首选 .qrc 资源路径，不受影子构建目录影响\nbool ok = trans.load(\":/translations/en.qm\");\nif (!ok) {\n    // 退回 exe 同级路径并把失败原因打出来\n    QString path = QApplication::applicationDirPath() + \"/translations/en.qm\";\n    ok = trans.load(path);\n    qDebug() << \"翻译加载\" << (ok ? \"成功\" : \"失败\") << path\n             << \"文件存在:\" << QFile::exists(path);\n}\nif (ok) a.installTranslator(&trans);",
+      "explanation": "load 返回 bool 必须判：失败时打印尝试路径与文件是否存在，一眼分清是路径错还是翻译没译完。.qm 编进 .qrc 后路径固定，是根治办法；.pro 里要登记 RESOURCES 与 TRANSLATIONS。"
+    },
+    {
+      "id": "code-qt-event-return-base",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-17",
+      "title": "event() 无条件 return true 改错",
+      "description": "Widget 事件练习里 event() 处理完 Close 后无条件 return true，窗口绘制与鼠标等默认行为全部失效。指出问题并改正。",
+      "starter": "bool Widget::event(QEvent *event)\n{\n    qDebug() << event->type();\n    if (event->type() == QEvent::Close) {\n        event->accept();\n    }\n    return true;   // 所有事件都到此为止\n}",
+      "solution": "bool Widget::event(QEvent *event)\n{\n    if (event->type() == QEvent::Close) {\n        event->accept();\n        return true;   // Close 已处理完毕\n    }\n    return QWidget::event(event);   // 其余事件交回基类分发到具体处理函数\n}",
+      "explanation": "event() 的默认实现按类型分发到 paintEvent、mousePressEvent 等函数；无条件 return true 等于截断分发。原则：自己处理完的事件 return true，没处理的 return 基类 event()。"
+    },
+    {
+      "id": "code-qt-cast-fix-1217",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-17",
+      "title": "12 月 17 日三处强转改 qobject_cast",
+      "description": "12 月 17 日代码里新出现了带检查的 dynamic_cast 与判 type 后的 static_cast，但三处旧强转还在。把三处改成安全写法，并说明哪两处新写法已经是对的。",
+      "starter": "// saveFile / closeFile 里各一处\nTextEdit *edit = reinterpret_cast<TextEdit*>(subWindow->widget());\n// setCoder 里一处\nQAction *action = (QAction*)this->sender();\n// 已是对的写法（不用改）：\nMultEditor *mw = dynamic_cast<MultEditor*>(widgetList.at(i));\nif (mw) { /* ... */ }\nif (event->type() == QEvent::KeyPress) {\n    QKeyEvent *ke = static_cast<QKeyEvent*>(event);\n}",
+      "solution": "TextEdit *edit = qobject_cast<TextEdit*>(subWindow->widget());\nif (!edit) return;\nQAction *action = qobject_cast<QAction*>(sender());\nif (!action) return;\n// dynamic_cast 判空：RTTI 检查，失败返回 nullptr，安全；Qt 里更惯用 qobject_cast\n// static_cast 前先判 type：类型已被验证，安全\n// qobject_cast 靠元对象系统检查，reinterpret_cast 与 C 强转无检查，类型不符是未定义行为",
+      "explanation": "薄弱点的变化：新代码开始带检查，旧代码还没改。改法统一是 qobject_cast 加判空；判 type 后 static_cast 与 dynamic_cast 判空都已达标。"
+    }
+  ]
 }
