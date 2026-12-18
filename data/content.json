@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "knowledge": [
     {
       "id": "qt-project-structure",
@@ -842,20 +842,24 @@
       "tags": [
         "事件练习"
       ],
-      "summary": "事件过滤器让一个对象在事件到达目标之前先看一眼：watched->installEventFilter(filter) 后，目标的每个事件先过 filter 的 eventFilter。返回 true 表示拦截、事件不再送达目标；返回 false 表示放行。常用于父控件监视子控件、全局快捷键。",
+      "summary": "事件过滤器让一个对象在事件到达目标之前先看一眼：watched->installEventFilter(filter) 后，目标的每个事件先过 filter 的 eventFilter，返回 true 拦截、false 放行。关键边界：过滤器只看得见「送达被装对象」的事件——子控件 ignore 后向父传播的算送达，子控件 accept 截断的、以及 Tab 焦点导航在分发层被截走的，都看不见。12 月 18 日猜数字实证：数字键被按钮 ignore 传播到窗口（过滤器/窗口能收到）、空格被焦点按钮 accept（窗口收不到）、Alt+点按钮被 accept 截断（窗口 mousePressEvent 收不到）。要全局拦键/拦组合点击，把过滤器装到 qApp。",
       "points": [
-        "原理：watched->installEventFilter(filter) 后 watched 的事件先过 filter 的 eventFilter；返回 true 拦截、false 放行；多过滤器后装先执行",
-        "过滤器只监视被安装的那一个对象，obj 即它；监视子控件要逐个 install，父控件装过滤器收不到子控件事件（除非子控件 ignore 后向父传播）",
-        "构造函数里 install，show() 后装会漏掉之前的事件；自己装自己与重写 event() 重叠，二选一",
-        "先判 obj 与 type 再 static_cast 具体事件；不需要的事件 return 基类 eventFilter 放行，别吞 Tab 等默认行为",
-        "组合点击在 mousePressEvent 判 modifiers：Alt+左键、Ctrl+左键；键盘输入可用过滤器收数字键",
-        "验证：输入框按数字能输入、字母被拦；Alt+左键重来、Ctrl+左键关闭、普通点击不受影响"
+        "原理：watched->installEventFilter(filter) 后 watched 的事件先过 filter 的 eventFilter；返回 true 拦截、false 放行；多过滤器后装先执行。过滤器只看得见送达被装对象的事件：传播送达的算，accept 截断的与分发层截走的不算。",
+        "键盘传播链（猜数字实证）：焦点在按钮按数字键→按钮 keyPressEvent 对数字键 ignore→传播到窗口 keyPressEvent（装在窗口的过滤器也能看见）；按空格→按钮 accept 并触发 clicked，窗口与窗口上的过滤器都看不见；按 Tab→QApplication 在分发前做焦点导航，事件不传播、过滤器看不见（焦点在被装对象本身时 Tab 会送达，过滤器若 return true 就吞掉焦点切换）。",
+        "鼠标传播链（猜数字实证）：按钮对鼠标按下 accept→Alt+点按钮到不了窗口 mousePressEvent、还误输数字；QLabel/QLCDNumber/空白处 ignore→Alt+点标签能到窗口。窗口 mousePressEvent 不是全局点击入口，它只收到「没人 accept」的点击。",
+        "【写法】qApp 全局过滤器（猜数字键盘作业的正解）：qApp->installEventFilter(this) 后所有事件分发前先过过滤器——KeyPress 数字键转 btns.value(text)->click() 复用 playGame（click 走 clicked→sendText→playGame，与鼠标同路）；MouseButtonPress 判 Alt/Ctrl 分别 reGame()/close() 并 return true 拦下、防止按钮再触发。注意：装到 qApp 后 obj 不再恒等于 this，原来 obj!=this 的分支会复活，必须删掉或改判；只拦目标键、其余 return 基类放行，别吞 Tab。",
+        "【写法】另一条路线是子类 ignore：PushButton 重写 mousePressEvent，Alt/Ctrl 时 ignore 让事件传播到窗口已有的处理（改动最小，见 code-qt-pushbutton-ignore）。键盘数字则靠按钮 ignore 天然传播、窗口 keyPressEvent 接收即可。两条路线选一条，不要叠加。",
+        "构造里 install（show() 后装会漏掉之前的事件）；先判 obj 与 type 再 static_cast 具体事件；自己装自己与重写 event() 重叠，二选一。",
+        "验证：Alt+点数字按钮只重来不输入、Ctrl+点任意处关闭、普通点击照常；焦点在按钮时按数字能输入、按空格不二次触发（空格要靠 NoFocus 或 qApp 过滤器拦）；Tab 焦点切换正常。"
       ],
       "pitfalls": [
-        "obj 恒等于被监视对象，写 obj!=this 分支永远走不到（死代码）",
-        "KeyPress 全部 return true：Tab 切换焦点等默认行为被吞"
+        "以为装在窗口的过滤器能看见所有按键：空格被焦点按钮 accept、Tab 被焦点导航截走，窗口过滤器都看不见——要全局拦截装 qApp。",
+        "把过滤器从窗口改装到 qApp 后没删 obj!=this 分支：obj 恒等于 this 的前提没了，旧 else 分支复活、行为突变。",
+        "KeyPress 全部 return true：焦点在被装对象时 Tab 切换被吞；只拦目标键、其余放行。",
+        "组合点击写在窗口 mousePressEvent 里指望点按钮也生效：按钮 accept 截断，必须子类 ignore 或 qApp 过滤器拦 MouseButtonPress。",
+        "过滤器里用 btns[text] 查按钮：键不存在时 [] 插入 nullptr 再解引用崩溃；用 btns.value(text) 判空。"
       ],
-      "example": "bool Widget::eventFilter(QObject *obj, QEvent *event)\n{\n if (obj == ui->lineEdit && event->type() == QEvent::KeyPress) {\n auto *ke = static_cast<QKeyEvent*>(event);\n if (ke->key() >= Qt::Key_0 && ke->key() <= Qt::Key_9) {\n inputDigit(ke->key() - Qt::Key_0);\n return true;\n}\n}\n return QWidget::eventFilter(obj, event);\n}\nvoid Widget::mousePressEvent(QMouseEvent *event)\n{\n if (event->button() == Qt::LeftButton) {\n if (event->modifiers() & Qt::AltModifier) restartGame();\n else if (event->modifiers() & Qt::ControlModifier) close();\n}\n QWidget::mousePressEvent(event);\n}"
+      "example": "// 猜数字 qApp 过滤器：键盘数字复用 playGame，Alt/Ctrl 组合点击全局拦截\n// 构造里：qApp->installEventFilter(this);\nbool GuessWidget::eventFilter(QObject *obj, QEvent *event)\n{\n    if (event->type() == QEvent::KeyPress) {\n        auto *ke = static_cast<QKeyEvent*>(event);   // type 已判，安全\n        if (ke->isAutoRepeat()) return true;          // 长按连发只认第一次\n        if (ke->key() == Qt::Key_Space || ke->key() == Qt::Key_Return\n            || ke->key() == Qt::Key_Enter)\n            return true;                              // 拦空格/回车，防焦点按钮二次触发\n        if (ke->key() == Qt::Key_Backspace) {\n            globalText.chop(1);\n            lcdNumber->display(globalText.isEmpty() ? \"0\" : globalText);\n            return true;\n        }\n        bool ok = false;\n        ke->text().toInt(&ok);\n        if (ok) {\n            if (PushButton *btn = btns.value(ke->text()))  // value() 判空\n                btn->click();        // clicked -> sendText -> playGame，与鼠标同路\n            return true;\n        }\n    }\n    if (event->type() == QEvent::MouseButtonPress) {\n        auto *me = static_cast<QMouseEvent*>(event);\n        if (me->button() == Qt::LeftButton && (me->modifiers() & Qt::AltModifier)) {\n            reGame();\n            return true;             // 拦下：按钮不再收到这次点击\n        }\n        if (me->button() == Qt::LeftButton && (me->modifiers() & Qt::ControlModifier)) {\n            close();\n            return true;\n        }\n    }\n    return QWidget::eventFilter(obj, event);   // 其余放行，别吞 Tab 等默认行为\n}"
     },
     {
       "id": "qt-key-event",
@@ -897,7 +901,8 @@
         "reinterpret_cast 与 C 强转无检查，类型不符得到假指针是未定义行为；sender() 被直接调用时为 nullptr，转换后必须判空",
         "QObject* 之间 qobject_cast+判空；QEvent* 先判 type 再 static_cast；找主窗口优先 qobject_cast 不依赖 RTTI",
         "12 月 17 日进展：dynamic_cast 判空与判 type 后 static_cast 两处达标；reinterpret_cast 两处与 sender C 强转一处待改",
-        "验证：子窗口换成非 TextEdit 点保存不崩；直接调用 setCoder（sender 为空）不崩"
+        "验证：子窗口换成非 TextEdit 点保存不崩；直接调用 setCoder（sender 为空）不崩",
+        "12 月 18 日进展：猜数字 proj4 用子类信号传参（PushButton::sendText(QString)）把 sender 强转整段消除、工程零强转——比 qobject_cast 更进一步，类型在连接时由编译器检查；员工系统仍剩 reinterpret_cast 1 处（empmanagersystemwidget.cpp:41，sender→QPushButton*），qobject_cast 仍未在实际代码出现，导航按钮那处可改信号传参或 qobject_cast+判空。"
       ],
       "pitfalls": [
         "setCoder 里 (QAction*)sender() 仍无检查：新代码带检查、旧习惯还没改完",
@@ -930,6 +935,357 @@
         "只设图标不 connect：菜单点了没反应；actionCD 图标被 clear.png 覆盖是现成 bug"
       ],
       "example": "TextEdit *MultEditor::activeEdit()\n{\n QMdiSubWindow *sub = ui->mdiArea->activeSubWindow();\n if (!sub) return nullptr;\n return qobject_cast<TextEdit*>(sub->widget());\n}\nconnect(ui->actionCopy, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->copy();});\nconnect(ui->actionClear, &QAction::triggered, this, [this]{ if (auto *e = activeEdit()) e->textCursor().removeSelectedText();});\nvoid MultEditor::updateActions()\n{\n TextEdit *e = activeEdit();\n bool hasDoc = (e!= nullptr);\n ui->actionSave->setEnabled(hasDoc);\n ui->actionPaste->setEnabled(hasDoc);\n if (currentEdit!= e) {\n if (currentEdit) {\n disconnect(currentEdit, &QTextEdit::undoAvailable, ui->actionUndo, &QAction::setEnabled);\n disconnect(currentEdit, &QTextEdit::copyAvailable, ui->actionCopy, &QAction::setEnabled);\n disconnect(currentEdit, &QTextEdit::copyAvailable, ui->actionClear, &QAction::setEnabled);\n}\n currentEdit = e;\n if (e) {\n connect(e, &QTextEdit::undoAvailable, ui->actionUndo, &QAction::setEnabled);\n connect(e, &QTextEdit::copyAvailable, ui->actionCopy, &QAction::setEnabled);\n connect(e, &QTextEdit::copyAvailable, ui->actionClear, &QAction::setEnabled);\n}\n}\n if (e) { if (e->codecName() == \"GB18030\") ui->actionGB2312->setChecked(true); else ui->actionUTF_8->setChecked(true);}\n}"
+    },
+    {
+      "id": "qt-connection-pool",
+      "subject": "Qt",
+      "chapter": "QtSql 数据库",
+      "learnedAt": "2026-12-18",
+      "title": "数据库连接池：借还配对与耗尽",
+      "tags": [
+        "员工系统",
+        "薄弱点"
+      ],
+      "summary": "连接池预先管理一组数据库连接：用时借一条、用完归还复用，避免反复建连的开销。grey 的 ConnectionPool 用单例 + QMutex/QWaitCondition + 借还队列实现，借时用 SELECT 1 探活；但全工程只借不还（closeConnection 无调用），借满 maxConnectionCount 后返回无效连接、功能静默失效。",
+      "points": [
+        "原理：连接池维护 unused/used 两个队列。openConnection() 先看 unused 有无现成连接，有则复用；没有且总数未达 maxConnectionCount 则新建；已达上限则在 QWaitCondition 上等别人归还，超时返回无效的 QSqlDatabase()。归还时 closeConnection() 把连接名从 used 移回 unused 并 wakeOne() 唤醒等待者。",
+        "借时探活（testOnBorrow）：借出前用 testOnBorrowSql（SELECT 1）试一下连接是否还活着，断了就重建——长连接会被 MySQL 服务端超时断开，不探活就会借到一条死连接。",
+        "grey 的实现位置：database.h/.cpp 的 ConnectionPool（openConnection 在 database.cpp:76 起，closeConnection 在其后，借满返回 QSqlDatabase() 在 :108-113 附近）；借用点在 main（globalDataBase=ConnectionPool::openConnection()）、SysResetWidget 构造与重置（sysresetwidget.cpp:15,21,56,58）。",
+        "【写法】借还必须配对：① 用局部变量接住借来的连接 QSqlDatabase db = ConnectionPool::openConnection(); ② 先判 db.isOpen()，无效就提示并返回；③ 用完在函数所有出口前 ConnectionPool::closeConnection(db); ④ 一次操作只借一条，检查和执行用同一条，不要像现在重置时借两条（:56 查、:58 执行各借一条）。",
+        "【写法】更稳的做法是 RAII：写一个小守卫类，构造时借、析构时还，函数中途 return 也不会漏还（见 example）。长期占用的连接（如 main 里 globalDataBase）可以不还，但必须心里有数：它永久占用池里一个名额。",
+        "验证：把 maxConnectionCount 临时改小（如 2），连续点多次「重置」：改前第二次起就借不到、静默失效；改后每次都能借到并完成重置。也可以在 openConnection/closeConnection 里 qDebug 打印 used 队列长度，操作前后应回到原值。"
+      ],
+      "pitfalls": [
+        "只借不还：closeConnection 全工程无调用，SysReset 一次重置借 2 条，借满后 openConnection 返回无效连接，后续查库全部静默失败（本版未修，最优先）。",
+        "借来的连接没判 isOpen() 就用：借满时拿到的是无效 QSqlDatabase，exec 返回空查询、界面无提示，看起来像「数据没了」。",
+        "等待条件用 connectionCount == maxConnectionCount 判断：总数一旦超过上限（理论上不应发生）等待循环直接跳过、误判；用 >= 更稳。",
+        "openConnection 在持锁状态下 createConnection 建连：建连慢时会堵住其他线程借还；进阶做法是锁外建连、锁内登记。"
+      ],
+      "example": "// 借还配对：一次操作借一条，用完归还（SysReset 重置改法）\nQSqlDatabase db = ConnectionPool::openConnection();\nif (!db.isOpen()) {\n    ui->textEdit->append(\"数据库连接不可用，请检查服务后重试\");\n    return;\n}\nQSqlQuery query = db.exec(sqlCmd);   // 检查与执行用同一条连接\nif (query.lastError().isValid())\n    ui->textEdit->append(\"重置失败：\" + query.lastError().text());\nelse\n    ui->textEdit->append(\"重置成功\");\nConnectionPool::closeConnection(db); // 归还：used -> unused，并唤醒等待者\n\n// RAII 守卫：析构自动归还，中途 return 也不漏\nclass DbGuard {\npublic:\n    DbGuard() : db(ConnectionPool::openConnection()) {}\n    ~DbGuard() { if (db.isOpen()) ConnectionPool::closeConnection(db); }\n    QSqlDatabase &get() { return db; }\nprivate:\n    QSqlDatabase db;\n};"
+    },
+    {
+      "id": "qt-sql-thread-affinity",
+      "subject": "Qt",
+      "chapter": "QtSql 数据库",
+      "learnedAt": "2026-12-18",
+      "title": "QSqlDatabase 线程亲和：连接不能跨线程",
+      "tags": [
+        "员工系统",
+        "HTTP"
+      ],
+      "summary": "QSqlDatabase 连接只能在创建它的线程里使用，这是 QtSql 的硬性规则。grey 的 globalDataBase 在主线程借出供 GUI 使用；HTTP 服务的 service() 跑在库的工作线程里，若直接用 globalDataBase 查库就是跨线程误用——正确做法是每个工作线程从连接池各借一条、用完归还，连接池正是为此存在的。",
+      "points": [
+        "原理：QSqlDatabase 内部的驱动对象与创建线程绑定，Qt 文档明确要求连接只能在创建它的线程使用；跨线程使用会报警告、结果未定义，严重时崩溃。连接名也按线程隔离：同名连接在不同线程互不可见。",
+        "grey 的现状：func.h 里 inline QSqlDatabase globalDataBase 由 main 在主线程借出，EmpWidget/DeptWidget 的模型都绑它——GUI 线程内用没问题。但 HttpMap::service() 由 QtWebApp 的连接池线程调用（httpmap.cpp:17），现在五页全是写死 HTML、没查库，所以还没踩雷；一旦给 /emp 接上查库，直接用 globalDataBase 就是跨线程误用。",
+        "【写法】工作线程查库三步：① 在 service() 里 QSqlDatabase db = ConnectionPool::openConnection();（池按线程发连接）；② 用 QSqlQuery query(db) 查；③ 用完 ConnectionPool::closeConnection(db) 归还。不要把连接存成 handler 的成员跨请求复用——handler 被多个线程同时调用，成员连接会被并发使用。",
+        "【写法】模型也不能跨线程：QSqlTableModel 绑哪条连接就在哪个线程用。HTTP 线程查数据用 QSqlQuery 逐行读、拼成字符串返回，不要把 GUI 的 model 拿过来。",
+        "验证：给 /emp 接上查库后，用浏览器同时开多个标签页刷新 /emp：控制台不应出现「requested database does not belong to the calling thread」之类警告，页面数据完整返回。"
+      ],
+      "pitfalls": [
+        "在 service() 里直接用 globalDataBase 查库：连接属于主线程，工作线程使用属未定义行为，可能偶发崩溃或查不到数据。",
+        "把借来的连接存成 HttpMap 的成员变量复用：多个请求线程同时用同一条连接，查询结果互相串扰。",
+        "借了不还：HTTP 每请求借一条不归还，并发几个请求就把池借满，后续请求全部拿到无效连接。"
+      ],
+      "example": "// HttpMap::service 里查库：本线程借、本线程还（不要用 globalDataBase）\nvoid HttpMap::service(HttpRequest& request, HttpResponse& response)\n{\n    QString requestPath = request.getPath();\n    if (requestPath == \"/emp\") {\n        QSqlDatabase db = ConnectionPool::openConnection(); // 工作线程各借一条\n        if (!db.isOpen()) {\n            response.setStatus(500, \"Internal Server Error\");\n            response.write(\"数据库不可用\", true);\n            return;\n        }\n        QSqlQuery query(db);\n        query.exec(\"SELECT id, name FROM emp\"); // 列名按实际表结构调整\n        QString html = \"<html><body><h2>员工列表</h2>\";\n        while (query.next())\n            html += \"<p>\" + query.value(0).toString() + \" \"\n                  + query.value(1).toString().toHtmlEscaped() + \"</p>\";\n        html += \"</body></html>\";\n        ConnectionPool::closeConnection(db);   // 用完立即归还\n        response.setHeader(\"Content-Type\", \"text/html; charset=utf-8\");\n        response.write(html.toUtf8(), true);\n        return;\n    }\n    // 其余路由……\n}"
+    },
+    {
+      "id": "qt-singleton-dcl",
+      "subject": "Qt",
+      "chapter": "类设计基础",
+      "learnedAt": "2026-12-18",
+      "title": "单例双检锁：锁外快检与锁内复检",
+      "tags": [
+        "员工系统"
+      ],
+      "summary": "双检锁（Double-Checked Locking）让单例既只创建一次、又不每次取用都加锁：先在锁外看一眼实例在不在，在就直接用；不在才加锁，锁内再看一眼防止两个线程同时创建。grey 的 ConnectionPool::getInstance() 就是这个写法（database.cpp:54-67），但 instance 是普通指针，锁外读存在数据竞争，C++11 起用 Meyers 单例（函数内 static）更简单安全。",
+      "points": [
+        "原理：单例要保证全局只有一个实例。最笨的写法是每次 getInstance() 都加锁，安全但慢；双检锁分两步：① 锁外快检 if (instance == nullptr)——实例已建好时绝大多数调用走这里，零锁开销；② 只有第一次（实例为空）才进锁，锁内复检一次——因为可能两个线程同时通过快检，复检保证只 new 一次。",
+        "grey 的实现：database.cpp:54-67 的 getInstance() 结构正确（快检→QMutexLocker→复检→new），拷贝构造与赋值已声明为 private 防复制。问题在 instance 是普通指针：一个线程在锁内写 instance、另一个线程在锁外读它，C++ 内存模型下这是数据竞争（未定义行为），理论上可能读到半成品指针。",
+        "【写法】Meyers 单例替代：把实例放进函数内 static 局部变量，C++11 起编译器保证其初始化线程安全、只执行一次，不用手写锁。连接池的借还仍需自己的 mutex 保护队列，但「创建实例」这件事交给语言。",
+        "【写法】保留双检锁时：instance 应声明为 std::atomic<ConnectionPool*> 并用 acquire/release 语义读写，或干脆每次都加锁（连接池取用频率不高，加锁开销可忽略）。",
+        "验证：多线程并发调 openConnection（如 HTTP 并发请求）时，qDebug 只应打印一次「创建连接池」；程序退出时 release() 能干净释放、不重复 delete。"
+      ],
+      "pitfalls": [
+        "只有锁外快检、没有锁内复检：两个线程同时通过快检会各 new 一个实例，单例被破坏、连接队列分裂成两份。",
+        "普通指针 + 锁外读：数据竞争是未定义行为，在 x86 上通常「看起来能跑」，换平台/优化等级可能出问题。",
+        "release() 里 delete instance 后置 NULL，但其他线程可能正拿着旧指针用：释放时机要保证没有线程在借连接时再调。"
+      ],
+      "example": "// grey 现有写法（database.cpp:54-67）：结构对，但 instance 是普通指针\nConnectionPool& ConnectionPool::getInstance()\n{\n    if (nullptr == instance) {              // 锁外快检\n        QMutexLocker locker(&mutex);\n        if (nullptr == instance)            // 锁内复检，防双创建\n            instance = new ConnectionPool();\n    }\n    return *instance;\n}\n\n// Meyers 单例：C++11 保证 static 局部变量只初始化一次且线程安全\nConnectionPool& ConnectionPool::getInstance()\n{\n    static ConnectionPool instance;         // 不用手写锁\n    return instance;\n}\n// 注意：借还队列仍需 QMutex 保护，Meyers 只替代「创建实例」的锁"
+    },
+    {
+      "id": "qt-qsettings-qrc-config",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-18",
+      "title": "QSettings 读 ini 配置与 qrc 打包",
+      "tags": [
+        "员工系统",
+        "安全"
+      ],
+      "summary": "QSettings 用 IniFormat 读 .ini 配置文件，grey 的连接池从 qrc 内的 :/mysql/db.ini 读数据库参数，影子构建下不丢文件——但 ini 进了 qrc 就等于把明文密码编译进 exe，谁拿到 exe 都能提取出来；且工程里 ini.qrc 未在 .pro 登记、是孤儿文件，真正生效的是 mysql_ini.qrc。",
+      "points": [
+        "原理：QSettings(\":/mysql/db.ini\", QSettings::IniFormat) 按「组/键」读配置：beginGroup(\"mysql\") 后 value(\"hostName\") 等；路径以 :/ 开头表示从 Qt 资源系统（qrc 编译进 exe 的资源）读，不依赖外部文件位置，影子构建下 exe 在 build/debug 里也读得到。",
+        "grey 的实现：database.cpp 构造时读 :/mysql/db.ini 填 hostName/databaseName/username/password/maxConnectionCount 等成员；.pro 里 RESOURCES 登记的是 mysql_ini.qrc（db.ini→:/mysql/db.ini、http.ini→:/http.ini）。ini.qrc 文件存在但没登记，是孤儿——改它不生效，改配置要改 mysql_ini.qrc 指向的 db.ini。",
+        "【写法】读配置：构造 QSettings 后 beginGroup 分组读，value 给默认值兜底（如 value(\"port\", 3306)），读完 endGroup；关键项读不到要给出可见报错，不要带着空参数去连库、最后只看到空表。",
+        "安全边界：qrc 资源是明文编译进 exe 的，.ini 里的密码随 exe 分发即公开——只适合本机练习。正式做法：密码不进仓库、不进 qrc，放 exe 旁的本地配置文件或环境变量；qDebug 更不能打印密码（deptwidget.cpp:12 现在就把 model->database().password() 打到了控制台，要删）。",
+        "验证：改 db.ini 里的端口为错误值重跑，程序应明确报「连接失败」而不是开空表；用 strings/资源查看工具看 exe，能看到 ini 内容——这正是密码不可进 qrc 的直观证据。"
+      ],
+      "pitfalls": [
+        "改了 ini.qrc 或它指向的文件却没效果：.pro 没登记 ini.qrc，生效的是 mysql_ini.qrc，改错了文件。",
+        "密码进 qrc 随 exe 分发：拿到 exe 就能提取明文密码，等于公开；练习可接受、真实部署不行。",
+        "qDebug 打印 password()：控制台日志、截图、录屏都会泄露，deptwidget.cpp:12 必须删（本版未修）。",
+        "value() 不给默认值：键名拼错时读到空字符串，连接失败却查不出原因。"
+      ],
+      "example": "// QSettings 读 qrc 内 ini（连接池构造的写法要点）\nQSettings settings(\":/mysql/db.ini\", QSettings::IniFormat);\nsettings.beginGroup(\"mysql\");\nhostName     = settings.value(\"hostName\", \"127.0.0.1\").toString();\ndatabaseName = settings.value(\"databaseName\").toString();\nusername     = settings.value(\"username\").toString();\npassword     = settings.value(\"password\").toString(); // 练习可进 qrc，真实部署不可\nport         = settings.value(\"port\", 3306).toInt();\nsettings.endGroup();\nsettings.beginGroup(\"pool\");\nmaxConnectionCount = settings.value(\"maxcount\", 10).toInt();\nsettings.endGroup();\nif (databaseName.isEmpty() || username.isEmpty())\n    qWarning() << \"db.ini 配置不完整，请检查 :/mysql/db.ini\";\n\n// .pro 里生效的是这一行（ini.qrc 未登记，是孤儿文件）：\n// RESOURCES += mysql_ini.qrc   // db.ini -> :/mysql/db.ini, http.ini -> :/http.ini"
+    },
+    {
+      "id": "qt-pri-thirdparty",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-18",
+      "title": "用 .pri 引入第三方库：改库 vs 子类重写",
+      "tags": [
+        "员工系统",
+        "HTTP"
+      ],
+      "summary": ".pri 是 qmake 的包含文件：第三方库把自己的 SOURCES/HEADERS/QT 依赖写进 .pri，使用方在 .pro 里 include() 一行就把库源码并入工程编译。grey 的员工系统用 include(./httpserver/httpserver.pri) 引入 QtWebApp。定制库行为要靠继承重写扩展点，不能改库源码——proj1 改了库里 httprequesthandler.cpp:22 的默认文案，proj2 改用自写 HttpMap 子类才是正确演进。",
+      "points": [
+        "原理：qmake 处理 .pro 时，include(x.pri) 把 .pri 的内容原地展开：库的 .cpp 进 SOURCES、.h 进 HEADERS、QT += network 等依赖一并生效。库源码与你的代码一起编译，不需要预编译的 .lib/.dll，适合源码型第三方库（如 QtWebApp）。",
+        "grey 的实现：0917_EMP_MANAGER.pro 里 include(./httpserver/httpserver.pri)，httpserver/ 目录整套并入；.pro 里 QT 已含 sql network（svg/xml 声明了但本批文件未用到，可留可删）。",
+        "【写法】引入第三方库：① 把库目录放进工程（如 httpserver/）；② .pro 加 include(./httpserver/httpserver.pri)；③ 按库文档用它的扩展点写业务类（如继承 HttpRequestHandler 重写 service）；④ 升级库时整目录替换，你的业务类不受影响。",
+        "改库源码 vs 子类重写：proj1 把库文件 httprequesthandler.cpp:22 的默认 501 文案改成玩笑话——库一升级改动就丢、且与原库 diff 找不回来；proj2 写 HttpMap 继承 HttpRequestHandler、把 HttpMap 传给 HttpListener，库文件保持原样，这才是库设计的用法：基类 service() 是扩展点，子类填业务。",
+        "验证：把 httpserver/ 换成原版 QtWebApp 的 httpserver 目录重新编译，proj2 应零改动通过；proj1 则会丢掉那句改过的文案——这就是两种做法的差别。"
+      ],
+      "pitfalls": [
+        "改库源码定制行为：升级/重装库即丢失，且多人协作时无法区分「库的」和「我改的」。",
+        "include 路径写错或 .pri 里相对路径基准不对：qmake 报错找不到文件；.pri 里的路径通常相对 .pri 所在目录，用 $$PWD 写最稳。",
+        ".pro 里 QT += network 漏写：链接时报 QTcpServer 等符号未定义——.pri 一般已带依赖，但自己工程用到网络类时仍应显式声明。"
+      ],
+      "example": "# 0917_EMP_MANAGER.pro：引入 QtWebApp 的 httpserver 模块\nQT += core gui sql network widgets\nCONFIG += c++17\ninclude(./httpserver/httpserver.pri)   # 库的 SOURCES/HEADERS 并入本工程\n\nSOURCES += main.cpp empmanagersystemwidget.cpp httpmap.cpp\nHEADERS += empmanagersystemwidget.h httpmap.h\n\n// 定制行为靠子类，不改库源码（proj2 的正确做法）：\nclass HttpMap : public HttpRequestHandler {   // 继承库的扩展点\n    Q_OBJECT\npublic:\n    HttpMap(QObject* parent = nullptr);\n    void service(HttpRequest& request, HttpResponse& response) override;\n};\n// 使用：listener = new HttpListener(settings, new HttpMap(this), this);\n// 库文件 httprequesthandler.cpp 保持原样，升级库零冲突"
+    },
+    {
+      "id": "qt-tablemodel-edit-strategy",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-18",
+      "title": "QSqlTableModel 编辑策略：OnRowChange 与 OnManualSubmit",
+      "tags": [
+        "员工系统"
+      ],
+      "summary": "QSqlTableModel 的编辑策略决定改动何时写回数据库：默认 OnRowChange 是改完一行就自动提交，OnManualSubmit 是攒着改动、点提交才 submitAll() 写库。grey 的员工页用 OnManualSubmit（有提交/撤销按钮），部门页没设策略、走默认自动提交且五个按钮全未接通——改错一格立即入库、id 列还能直接改。",
+      "points": [
+        "原理：三种策略：OnFieldChange 改一格提交一格；OnRowChange（默认）改完一行、焦点离开该行就提交；OnManualSubmit 只把改动缓存在模型里，submitAll() 才写库、revertAll() 可撤销。带「提交/刷新」按钮的页面必须用 OnManualSubmit，否则按钮语义落空。",
+        "grey 的实现：EmpWidget 设了 OnManualSubmit 并有 btnSubmit/btnFlush 流程；DeptWidget（deptwidget.cpp:10-16）只 setTable(\"dept\") + setModel + select()，没设策略、没接 btnInsert/btnDelete/btnSubmit/btnFlush/btnOpenDB 任何按钮、没设表头、select() 返回值未检查——部门页现在只能看，改一格还会自动提交。",
+        "【写法】部门页补齐四步：① model->setEditStrategy(QSqlTableModel::OnManualSubmit); ② setHeaderData 给列起中文表头；③ id 列设只读（委托返回 nullptr 或 setEditTriggers 配合）；④ 五个按钮 connect 到增/删/提交/刷新/开库槽，提交失败弹 lastError 提示。",
+        "【写法】select() 必须查返回值：if (!model->select()) 弹 model->lastError().text()。库没连上时 select 失败、表格空白，不查返回值就只看到「空表」查不出原因（main 现在也不查连接有效性，两个问题叠加）。",
+        "验证：部门页改一个部门名不点提交→刷新后应恢复原值（未提交）；点提交后再刷新→新值保留；改 id 列应改不动；断开数据库重开→应弹出明确错误而不是空表。"
+      ],
+      "pitfalls": [
+        "部门页默认 OnRowChange：改错一格、点别处就自动入库，没有撤销机会，且 id 列可直接改、改坏主键（本版未修）。",
+        "按钮没 connect：btnInsert/btnDelete/btnSubmit/btnFlush/btnOpenDB 点了没反应，页面只能显示。",
+        "select() 不查返回值：连接失效时表格空白无提示，用户以为数据丢了。",
+        "没设表头：列名直接显示数据库字段名（英文/缩写），且不知道哪列是 id。"
+      ],
+      "example": "// DeptWidget 构造补齐：策略 + 表头 + 查 select 返回值\nmodel = new QSqlTableModel(this, globalDataBase);\nmodel->setTable(\"dept\");\nmodel->setEditStrategy(QSqlTableModel::OnManualSubmit); // 点提交才写库\nmodel->setHeaderData(0, Qt::Horizontal, \"部门编号\");\nmodel->setHeaderData(1, Qt::Horizontal, \"部门名称\");\nui->tableView->setModel(model);\nif (!model->select())\n    QMessageBox::warning(this, \"提示\", \"读取部门失败：\" + model->lastError().text());\n\n// 按钮接通（.ui 里已有 btnInsert/btnDelete/btnSubmit/btnFlush/btnOpenDB）\nconnect(ui->btnInsert, &QPushButton::clicked, this, [this] {\n    model->insertRecord(model->rowCount(), model->record());\n});\nconnect(ui->btnSubmit, &QPushButton::clicked, this, [this] {\n    if (!model->submitAll())\n        QMessageBox::warning(this, \"提示\", \"提交失败：\" + model->lastError().text());\n});\nconnect(ui->btnFlush, &QPushButton::clicked, this, [this] { model->select(); });"
+    },
+    {
+      "id": "qt-event-propagation",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-18",
+      "title": "事件传播：accept 截断与 ignore 放行",
+      "tags": [
+        "猜数字",
+        "事件练习"
+      ],
+      "summary": "事件先送达鼠标/焦点所在的最内层控件：控件 accept() 就截断传播，ignore() 就向父控件继续传播。按钮对鼠标按下是 accept（它要响应点击）、对数字键是 ignore（它不认识数字键）。所以猜数字里键盘数字能传到窗口 keyPressEvent，而 Alt+点数字按钮窗口收不到——这正是 12 月 18 日作业判定的一半成立、一半不成立的原因。",
+      "points": [
+        "原理：每个事件对象带一个 accepted 标志。控件的事件处理函数里调 event->accept() 表示「我处理了，到此为止」；调 ignore() 或默认不处理，事件沿父链向上传播，直到有人 accept 或到达顶层窗口。QWidget::event() 的默认分发会调用 mousePressEvent/keyPressEvent 等虚函数，它们的默认实现大多 ignore。",
+        "键盘链：焦点在按钮上按数字键 5——QPushButton 的 keyPressEvent 只处理空格/回车（触发点击），对数字键 ignore，事件传播到父窗口 GuessWidget::keyPressEvent，playGame 收到数字。所以键盘输入基本成立（proj3/proj4 实测链）。",
+        "鼠标链：Alt+左键点数字按钮——QPushButton::mousePressEvent 对鼠标按下 accept（按下态、准备触发 clicked），事件不传播，窗口的 mousePressEvent（guesswidget.cpp:184-197）根本收不到，反而误输这个数字。点 QLabel/QLCDNumber/空白处时它们 ignore 鼠标按下，事件才传到窗口，Alt 重来/Ctrl 关闭才生效。",
+        "【写法】修复路线一（改动最小）：在 PushButton 子类重写 mousePressEvent，判到 Alt/Ctrl 时 event->ignore() 后直接 return——事件继续传播到窗口已有的处理；普通点击走 QPushButton::mousePressEvent(event) 保持原行为。子类正是拦截位置，proj4 的 PushButton 只做了信号转换、没重写事件函数，所以问题与 proj3 一样。",
+        "【写法】修复路线二：qApp 事件过滤器在事件分发前拦截 MouseButtonPress，判 Alt/Ctrl 直接处理并 return true（见 qt-event-filter 条目 example）。两条路线选一条，不要叠加。",
+        "验证：Alt+点数字按钮 5 → 只重来、不输入 5；Ctrl+点任意按钮 → 关闭；普通点 5 → 正常输入；点标签处 Alt+左键 → 重来（原来就成立，别改坏）。"
+      ],
+      "pitfalls": [
+        "以为窗口 mousePressEvent 能收到所有点击：按钮 accept 后截断，点按钮的事件到不了窗口（proj3/proj4 现状）。",
+        "modifiers() == Qt::AltModifier 用等号判：同时按住 Shift 等其他修饰键就失效；用 (modifiers() & Qt::AltModifier) 位与判断才稳。",
+        "ignore 后忘了 return、又调用基类处理：事件被处理两次（既传播又触发点击）。"
+      ],
+      "example": "// PushButton 子类拦截：Alt/Ctrl 时 ignore，让事件传播到窗口\nvoid PushButton::mousePressEvent(QMouseEvent *event)\n{\n    if (event->button() == Qt::LeftButton &&\n        (event->modifiers() & (Qt::AltModifier | Qt::ControlModifier))) {\n        event->ignore();   // 不截断：继续传给 GuessWidget::mousePressEvent\n        return;\n    }\n    QPushButton::mousePressEvent(event);  // 普通点击保持原行为（触发 clicked）\n}\n// 窗口侧已有处理不用改（guesswidget.cpp:184-197），只把 == 改 & 更稳：\nvoid GuessWidget::mousePressEvent(QMouseEvent *event)\n{\n    if (event->button() != Qt::LeftButton) return;\n    if (event->modifiers() & Qt::AltModifier)        reGame();\n    else if (event->modifiers() & Qt::ControlModifier) close();\n}"
+    },
+    {
+      "id": "qt-subclass-signal-param",
+      "subject": "Qt",
+      "chapter": "信号与槽",
+      "learnedAt": "2026-12-18",
+      "title": "子类控件信号传参：消除 sender 强转",
+      "tags": [
+        "猜数字",
+        "薄弱点"
+      ],
+      "summary": "多个同类控件共用一个槽时，与其在槽里 sender() 强转回按钮再读 text()，不如让控件子类发一个带参数的信号、把需要的数直接传过来。grey 的 proj4 自写 PushButton 子类：clicked 转发为 sendText(QString)，GuessWidget::playGame(QString) 直接收文本——整个工程零强转，这是强转薄弱点从「带检查转换」进化到「消除转换」的真实进步。",
+      "points": [
+        "原理：sender() 强转的病根是「槽不知道是谁发的、只能猜类型」。信号带参把信息在发射点就打包好：按钮自己最清楚自己的 text()，emit sendText(this->text())；槽的签名 playGame(QString text) 声明「我要文本」，连接时编译器检查类型对不对——强转和判空整段消失。",
+        "grey 的实现（proj4）：pushbutton.h 定义信号 sendText(QString text)；pushbutton.cpp 的 init() 把 clicked 连到 send_text()，send_text() 里 emit sendText(this->text())；GuessWidget 构造时 connect(btn, &PushButton::sendText, this, &GuessWidget::playGame)。键盘路径复用同一入口：btns[event->text()]->sendText(event->text())。",
+        "与 qobject_cast 路线对比：qobject_cast<QPushButton*>(sender())+判空是「安全地猜」；信号传参是「不用猜」。能改信号签名时优先传参；槽被多个不同类型信号共用、或信号是库里定死的（如 clicked() 无参且不能改发射方）时，用 qobject_cast 兜底。",
+        "【写法】子类控件三步：① 子类加 Q_OBJECT 与自定义信号 void sendText(QString text); ② 构造里 connect(this, &PushButton::clicked, this, &PushButton::send_text); ③ send_text() 里 emit sendText(this->text())。窗口侧槽改带参签名，connect 换新信号。",
+        "局限：proj4 的 PushButton 只做了信号转换、没重写任何事件函数——事件拦截（Alt/Ctrl 点击）仍要靠重写 mousePressEvent 或过滤器，信号传参解决不了传播问题（见 qt-event-propagation）。",
+        "验证：全工程搜 reinterpret_cast/static_cast/(QPushButton*) 应为零；点每个按钮、键盘按数字，两条路径都进 playGame 且文本正确；按钮文本为空时 send_text 发 \"Hello\" 的分支是测试残留、应删（它会让 getRes 收到多字符，见 code-qt-random-generator）。"
+      ],
+      "pitfalls": [
+        "send_text 里文本为空发 \"Hello\"：getRes 按单字符状态机写，多字符会让 globalText 永远凑不满 2 位、卡死（潜在触发点，应删）。",
+        "以为子类做了信号转换就顺带解决了事件拦截：没重写 mousePressEvent，Alt+点按钮仍被 accept 截断。",
+        "新信号忘了在 .pro 登记 pushbutton.cpp/.h：链接报 sendText 未定义（proj4 已登记，改名/新增文件时注意）。"
+      ],
+      "example": "// pushbutton.h：子类把 clicked 转换成带参信号\nclass PushButton : public QPushButton\n{\n    Q_OBJECT\npublic:\n    PushButton(const QString &text, QWidget *parent = nullptr);\nsignals:\n    void sendText(QString text);   // 发射时就带上按钮文本\nprivate:\n    void send_text();\n};\n\n// pushbutton.cpp\nvoid PushButton::send_text()\n{\n    emit sendText(this->text());   // 不再需要接收方 sender() 强转\n}\n\n// guesswidget.cpp：槽直接收参，零强转\nconnect(btn, &PushButton::sendText, this, &GuessWidget::playGame);\nvoid GuessWidget::playGame(QString text)\n{\n    if (text == \"退出\") { close(); return; }\n    if (text == \"重来\") { reGame(); return; }\n    getRes(text);\n}"
+    },
+    {
+      "id": "qt-focus-space-trigger",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-18",
+      "title": "焦点与空格触发：StrongFocus 的副作用",
+      "tags": [
+        "猜数字",
+        "事件练习"
+      ],
+      "summary": "按钮默认 StrongFocus：点过一次就获得键盘焦点，之后按空格会被按钮 accept 并再次触发 clicked。猜数字里点过 5 再按空格，会又输入一个 5——不是键盘逻辑的 bug，是焦点按钮的默认行为。防护三件套：按钮设 NoFocus、或过滤器拦空格/回车、长按用 isAutoRepeat 防连发。",
+      "points": [
+        "原理：键盘事件先送达当前焦点控件。QPushButton 的 focusPolicy 默认 StrongFocus（可点击获得焦点、也可 Tab 到达）；它对空格键 KeyPress accept 并在松开时触发 clicked，对回车（焦点按钮为默认按钮时）同样触发。数字键它不处理、ignore 传播——这就是「数字键能用、空格二次触发」同时成立的原因。",
+        "grey 的现状：proj3/proj4 都没设 focusPolicy、没拦空格、没判 isAutoRepeat。后果链：点按钮 5（焦点落到 5）→ 按空格 → 按钮 accept → clicked → sendText(\"5\") → 又输入一个 5；长按数字键时系统自动重复发 KeyPress，isAutoRepeat() 为 true 的重复事件没被拦，一次长按输入一串。",
+        "【写法】防护一（最简单）：创建按钮时 btn->setFocusPolicy(Qt::NoFocus)，按钮不再抢焦点，键盘事件直接到窗口，空格也不会触发按钮。代价：键盘 Tab 导航到不了按钮——纯鼠标+数字键的猜数字游戏无影响。",
+        "【写法】防护二（保留焦点）：窗口 keyPressEvent 开头拦空格/回车/Enter 直接 return（但焦点在按钮时空格先被按钮吃掉、到不了窗口，所以窗口拦截不够，必须用 qApp 过滤器在分发前拦，或用防护一）。长按防护：if (event->isAutoRepeat()) return; 放在数字处理之前。",
+        "【写法】退格删一位：keyPressEvent 判 Qt::Key_Backspace 时 globalText.chop(1) 后刷新 lcdNumber 显示（globalText 为空时 chop 无害，但要防显示残留）。",
+        "验证：点 5 后按空格→不应再输入；长按 5 一秒→只输入一位；输错一位按退格→删掉末位、LCD 同步；鼠标点击各按钮功能不受影响。"
+      ],
+      "pitfalls": [
+        "只在窗口 keyPressEvent 里拦空格：焦点在按钮时空格被按钮 accept、根本传播不到窗口，拦了个寂寞——要么 NoFocus，要么 qApp 过滤器。",
+        "isAutoRepeat 防护放在判数字之后：重复事件先被当正常输入处理了；应放在 keyPressEvent 最前面。",
+        "退格只改 globalText 不刷新 lcdNumber：显示与实际输入不一致，玩家以为没删掉。"
+      ],
+      "example": "// 防护一：按钮不抢焦点（构造创建按钮时加一行）\nbtn->setFocusPolicy(Qt::NoFocus);\n\n// 防护二+三：窗口 keyPressEvent 里拦长按连发与退格\nvoid GuessWidget::keyPressEvent(QKeyEvent *event)\n{\n    if (event->isAutoRepeat()) return;          // 长按连发只认第一次\n    if (event->key() == Qt::Key_Backspace) {     // 退格删一位\n        globalText.chop(1);\n        lcdNumber->display(globalText.isEmpty() ? \"0\" : globalText);\n        return;\n    }\n    bool OK = false;\n    int keyNum = event->text().toInt(&OK);\n    if (!OK || keyNum < 0 || keyNum > 9) return;\n    if (PushButton *btn = btns.value(event->text()))  // value() 查不到返回 nullptr\n        btn->sendText(event->text());\n}"
+    },
+    {
+      "id": "qt-http-handler-extension",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "title": "HttpRequestHandler 扩展点：继承重写 service",
+      "tags": [
+        "HTTP",
+        "员工系统"
+      ],
+      "summary": "QtWebApp 的 httpserver 把「收请求」和「处理请求」分开：HttpListener 负责监听与连接管理，业务处理交给抽象基类 HttpRequestHandler 的 service() 虚函数——使用方继承它、重写 service() 填自己的页面逻辑。grey 从 proj1 改库默认文案，演进到 proj2 自写 HttpMap 子类，正是摸到了这个扩展点。",
+      "points": [
+        "原理：库的流水线是 HttpListener（监听端口）→ 连接池分发 → 解析出 HttpRequest → 调用 handler 的 service(request, response) → HttpResponse 写回。service() 是纯虚扩展点：基类只定义接口，子类决定「这个路径返回什么」。库代码与业务代码靠这个接口解耦，换业务不碰库、升级库不碰业务。",
+        "grey 的演进：proj1 把库基类 HttpRequestHandler 直接传给 HttpListener，并改了库文件 httprequesthandler.cpp:22 的默认 501 文案（改库源码）；proj2 写 HttpMap : public HttpRequestHandler，重写 service() 做五条路由，把 new HttpMap(this) 传给 HttpListener——库文件恢复原样，业务全在自己的类里。",
+        "【写法】接一个新业务 handler：① 写类继承 HttpRequestHandler、加 Q_OBJECT；② 重写 void service(HttpRequest& request, HttpResponse& response)；③ 用 request.getPath() 判路径、response.write(...) 回内容；④ 构造 HttpListener 时传 new 你的Handler(this)，父对象交给 listener 所在对象树管理。",
+        "【写法】一个 handler 装不下时按 Demo1 的 RequestMapper 模式拆：总 handler 按路径前缀分发给多个 controller（每个 controller 也是 handler），各管一摊（登录、表单、静态文件分开）。grey 的 HttpMap 是单文件简化版，页面多了再拆不迟。",
+        "验证：浏览器访问 http://127.0.0.1:8899/ 能看到首页、/emp 看到员工页；把 httpserver/ 换回原版库目录重编译，页面不变——说明业务已与库解耦。"
+      ],
+      "pitfalls": [
+        "改库源码定制默认文案（proj1 做法）：升级库即丢失，且分不清哪行是自己改的；正确做法是子类重写。",
+        "handler 对象没父对象、new 完不管：内存泄漏；传给 HttpListener 时给它 parent（如 this），随对象树释放。",
+        "service() 里忘记 return：一个请求写了两次响应，浏览器收到拼接的乱页面；每个分支写完即 return。"
+      ],
+      "example": "// httpmap.h：继承库的扩展点\nclass HttpMap : public HttpRequestHandler\n{\n    Q_OBJECT\npublic:\n    HttpMap(QObject* parent = nullptr);\n    void service(HttpRequest& request, HttpResponse& response) override;\n};\n\n// httpmap.cpp：业务全在子类里，库文件保持原样\nvoid HttpMap::service(HttpRequest& request, HttpResponse& response)\n{\n    QString requestPath = request.getPath();\n    if (requestPath == \"/\") {\n        response.setHeader(\"Content-Type\", \"text/html; charset=utf-8\");\n        response.write(\"<html><body><h1>首页</h1></body></html>\", true);\n        return;\n    }\n    // /emp、/dept 等分支……\n    response.setStatus(404, \"Not Found\");\n    response.write(\"页面不存在\", true);\n}\n\n// 使用：把自己的 handler 传给监听器\nlistener = new HttpListener(settings, new HttpMap(this), this);"
+    },
+    {
+      "id": "qt-http-route-matching",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "title": "路由匹配：精确、前缀与路径参数",
+      "tags": [
+        "HTTP"
+      ],
+      "summary": "路由就是把请求路径映射到处理代码。grey 的 HttpMap 用 == 精确匹配写死的路径（/emp/7800、/dept/66），换个 id、加尾斜杠、带查询串就全部落进兜底页。三种匹配从简到全：精确 ==、前缀 startsWith、路径参数解析（/emp/{id} 提取 id 查库），真实业务要用第三种。",
+      "points": [
+        "原理：request.getPath() 给的是路径部分（不含 ? 后的查询串）。精确匹配 if (path == \"/emp\") 只认这一个字符串；前缀匹配 path.startsWith(\"/emp/\") 认一类路径；路径参数是在前缀命中后把剩余部分解析成参数（id），再拿参数查数据、动态生成页面——同一段代码服务所有 id。",
+        "grey 的现状（httpmap.cpp:17-268）：五条 == 精确匹配 /、/emp、/emp/7800、/dept、/dept/66，id 写死在路径和页面里（/emp/7800 正文还写成了 8800）。后果：/emp/7801、/emp/（尾斜杠）、/emp?id=7800 全部不命中、落进兜底页；想多看一个员工就要多写一整段 HTML。",
+        "【写法】路径参数解析三步：① 前缀判 path.startsWith(\"/emp/\")；② 截剩余 QString idText = path.mid(5); ③ idText.toInt(&ok) 转数字，ok 为假或 id 查不到→404，查到→用该行数据拼页面。尾斜杠可在匹配前统一去掉（path 不止 \"/\" 时去掉末尾 /）。",
+        "【写法】列表与详情分开：/emp 是列表页（查全表拼链接，每行链接 href=\"/emp/7800\" 动态生成）；/emp/{id} 是详情页（按 id 查一行）。这样页面数不随数据量增长，写死 id 的问题自然消失。",
+        "验证：/emp/7800、/emp/7801、/emp/9999（不存在）分别返回对应员工、对应员工、404；/emp/ 尾斜杠能进列表；/emp/abc 返回 404 而不是崩溃。"
+      ],
+      "pitfalls": [
+        "精确匹配写死 id：每多一个员工多写一段 HTML，且 /emp/7800 正文写 8800 这种不一致防不胜防（httpmap.cpp:141）。",
+        "toInt() 不带 ok 直接用：/emp/abc 转出 0，去查 id=0 的员工，页面错得无声无息。",
+        "忘了 getPath() 不含查询串：以为 /emp?id=1 会命中 ==\"/emp\"——其实 getPath() 返回的正是 /emp（查询串在 getParameter 里），混淆两者会写错匹配条件。"
+      ],
+      "example": "// 路由：列表精确、详情用路径参数（替代写死的 /emp/7800）\nQString requestPath = request.getPath();\nif (requestPath == \"/emp\") {\n    // 列表页：查全表，每行生成 /emp/{id} 链接\n    response.setHeader(\"Content-Type\", \"text/html; charset=utf-8\");\n    response.write(empListHtml().toUtf8(), true);\n    return;\n}\nif (requestPath.startsWith(\"/emp/\")) {\n    bool ok = false;\n    int id = requestPath.mid(5).toInt(&ok);   // \"/emp/\" 之后的部分是 id\n    if (!ok) { response.setStatus(404, \"Not Found\"); response.write(\"员工不存在\", true); return; }\n    // 按 id 查一行，查不到同样 404，查到拼详情页\n    response.setHeader(\"Content-Type\", \"text/html; charset=utf-8\");\n    response.write(empDetailHtml(id).toUtf8(), true);\n    return;\n}"
+    },
+    {
+      "id": "qt-http-response-parts",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "title": "HttpResponse 三件套：状态码、响应头、响应体",
+      "tags": [
+        "HTTP"
+      ],
+      "summary": "一次 HTTP 响应由三部分组成：状态码（200 成功、404 没找到、500 服务器错）、响应头（Content-Type 告诉浏览器内容是什么编码）、响应体（HTML 本身）。grey 的 HttpMap 只写了响应体：兜底页不设状态码默认 200（「找不到」却报成功）、不设 Content-Type（中文靠浏览器猜编码）。三件套要在第一次 write 之前设好。",
+      "points": [
+        "原理：浏览器先看状态码决定怎么处理（200 正常显示、404 显示错误页、重定向跟随 Location），再看 Content-Type 决定按什么类型和编码解析响应体。setStatus/setHeader 必须在第一次 write() 之前调用——头一旦发出去就改不了了。write(data, true) 的 true 表示这是最后一块、响应结束。",
+        "grey 的现状（httpmap.cpp 全文）：每条分支只有 response.write(QString(text.data()).toUtf8(), true)，没调 setStatus 也没调 setHeader。兜底页（「你查找的网页走丢啦」）语义是 404 却返回默认 200——搜索引擎/监控会以为页面存在；没声明 charset=utf-8 时，浏览器可能按本地编码猜，中文有变乱码的风险（页面里有 <meta charset> 兜底，但响应头优先级更高、更可靠）。",
+        "【写法】每个分支的固定顺序：① response.setStatus(码, 说明)（200 可省略、404/500 必须写）；② response.setHeader(\"Content-Type\", \"text/html; charset=utf-8\")；③ response.write(html.toUtf8(), true)；④ return。把三步抽成小函数 sendHtml(response, status, html) 全站复用，防漏。",
+        "【写法】错误页也走同一通道：404 时 setStatus(404) 后照样写一个友好的 HTML 体（状态码给机器看、页面给人看，两者不冲突）。",
+        "验证：浏览器开发者工具 Network 面板看 /不存在的路径 状态码应为 404、/emp 为 200 且 Content-Type 带 charset=utf-8；页面中文无乱码。"
+      ],
+      "pitfalls": [
+        "兜底页不设 setStatus：默认 200，「找不到」报成功，链接检查/监控全部误判（本版未修）。",
+        "write() 之后再 setHeader：头已发出，调用无效甚至断言；顺序必须是先状态/头、后体。",
+        "最后一块 write 忘了传 true：响应不结束，浏览器一直转圈等剩余内容（连接超时才断）。"
+      ],
+      "example": "// 响应三件套抽成一个小函数，所有分支复用\nvoid sendHtml(HttpResponse& response, int status, const QString& html)\n{\n    response.setStatus(status, status == 200 ? \"OK\" : \"Not Found\");\n    response.setHeader(\"Content-Type\", \"text/html; charset=utf-8\");\n    response.write(html.toUtf8(), true);   // true = 最后一块，响应结束\n}\n\n// 兜底分支：状态码给机器看、页面给人看\nsendHtml(response, 404,\n    \"<html><body><h1>404</h1><p>你查找的网页走丢啦</p>\"\n    \"<a href=\"/\">回首页</a></body></html>\");\nreturn;\n\n// 正常分支同样走 sendHtml(response, 200, html);"
+    },
+    {
+      "id": "qt-page-delivery-routes",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "title": "页面交付三路线：内嵌、静态文件与模板",
+      "tags": [
+        "HTTP"
+      ],
+      "summary": "把 HTML 送到浏览器有三条路线：把页面写死在代码字符串里（grey 现在的做法）、把 .html 文件放 docroot 由 StaticFileController 直接发文件、用模板引擎把数据填进 {变量} 占位。grey 的 1.html 是页面草稿，骨架被拆进 httpmap 的原始字符串——页面一多，内嵌字符串会膨胀难维护，静态文件+模板才是正路。",
+      "points": [
+        "原理：内嵌路线：HTML 是 C++ 原始字符串 R\"(...)\"，改页面要改代码、重新编译；静态路线：StaticFileController 把请求路径映射到 docroot 目录下的文件直接发送，改页面只改文件、不重编译；模板路线：.html 里写 {name}、{loop} 占位，Template 引擎运行时把数据填进去，一份模板生成所有员工的详情页。",
+        "grey 的演进：proj5 的 1.html 是五页草稿（首页/员工列表/员工信息/部门列表/部门信息），骨架 CSS/DIV 被拆进 httpmap.cpp 的六段原始字符串。问题：六段 HTML 各自重复 head/style 骨架、改样式要改六处；页面与数据零连接，员工信息是写死的字。",
+        "【写法】先抽骨架函数：QString pageShell(title, body) 拼公共 head/style，各分支只写 body 内容，六段重复立刻变一段。数据动态化后走模板：详情页模板一份，{id}/{name} 由查库结果填充。",
+        "【写法】切静态文件：HttpListener 的 handler 换成或叠加 StaticFileController，settings 里设 docroot 指向放 .html/.css 的目录；动态路径（/emp/{id}）仍走自己的 HttpMap，静态资源（样式、图片）走文件。注意影子构建下 docroot 用相对 exe 的路径要验证（同图片路径的老问题）。",
+        "验证：改 docroot 里 .html 的标题、不重编译，刷新浏览器即生效；员工详情页换 id 只变数据不变骨架；六段重复骨架在代码里只剩一处。"
+      ],
+      "pitfalls": [
+        "内嵌字符串改一处样式要改六段：骨架重复是 httpmap.cpp 现在最明显的维护债，先抽 pageShell 函数。",
+        "docroot 路径按源码目录写：影子构建下 exe 在 build/debug，相对路径指错地方、静态文件全 404——用 applicationDirPath() 拼并验证文件存在。",
+        "把用户数据直接拼进 HTML 不转义：员工名里有 < 或 & 会破坏页面结构（甚至注入脚本）；拼数据前 toHtmlEscaped()。"
+      ],
+      "example": "// 先抽骨架：公共 head/style 只写一份，各分支只给 body\nQString pageShell(const QString& title, const QString& body)\n{\n    return \"<!DOCTYPE html><html lang=\"zh\"><head><meta charset=\"UTF-8\">\"\n           \"<title>\" + title + \"</title>\"\n           \"<style>body{font-family:sans-serif} h1{color:#333}</style></head>\"\n           \"<body>\" + body + \"</body></html>\";\n}\n\n// 分支里只写内容，数据先转义再拼\nQString body = \"<h1>员工信息</h1><p>编号：\" + QString::number(id) + \"</p>\"\n             + \"<p>姓名：\" + name.toHtmlEscaped() + \"</p>\";\nsendHtml(response, 200, pageShell(\"员工信息\", body));\n\n// 模板路线（QtWebApp templateengine）示意：\n// 模板文件写 <p>姓名：{name}</p>，运行时 Template::setVariable(\"name\", name) 填充"
+    },
+    {
+      "id": "qt-handler-thread-safety",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "title": "handler 线程安全：service 被多线程同时调用",
+      "tags": [
+        "HTTP"
+      ],
+      "summary": "QtWebApp 的 HttpListener 用连接池线程处理请求：多个浏览器同时访问时，同一个 handler 的 service() 会被多个线程同时执行。grey 的 HttpMap 现在只读路径、写写死字符串，天然安全；但只要往里加「成员变量存当前请求数据」或「操作 QWidget」，立刻出并发问题。Demo1 的做法是每请求新建 controller 对象、用完即弃。",
+      "points": [
+        "原理：handler 对象只有一个（new HttpMap(this) 传给 listener），service() 是它的成员函数——多线程同时调同一个对象的成员函数时，函数内的局部变量各线程一份、安全；成员变量是所有线程共享的一份，读写交错就串数据。QWidget 更不许跨线程：GUI 对象只能在主线程操作，工作线程里动界面是未定义行为。",
+        "grey 的现状：HttpMap::service 只用局部变量 requestPath 和常量字符串，线程安全；但它也因此没接数据。接数据时三条红线：① 不用主线程的 globalDataBase（见 qt-sql-thread-affinity，本线程借连接）；② 不把请求中间结果存成员变量；③ 不碰任何 QWidget（想刷新界面用信号发回主线程）。",
+        "【写法】每请求新建业务对象：service() 里 auto *ctrl = new EmpController(...); 用完 delete——Demo1 的 RequestMapper 就是每请求 new 一个 controller，成员状态天然隔离。或者全程只用局部变量+参数传递，handler 本身保持无状态。",
+        "【写法】共享只读数据（如页面模板字符串）可以放成员/静态常量；共享可变数据必须加 QMutex 保护，且锁的粒度尽量小（锁内只做读写、不做查库和网络写）。",
+        "验证：浏览器开 10 个标签同时刷 /emp 与 /dept，页面内容互不串扰、无崩溃；控制台无跨线程 GUI 警告。"
+      ],
+      "pitfalls": [
+        "把「当前员工 id」存成 HttpMap 成员：两个请求交错执行，后一个覆盖前一个，页面显示别人的数据。",
+        "在 service() 里直接改 ui->textEdit 之类的控件：工作线程操作 GUI，Qt 直接警告或崩溃；要通知界面用信号槽（QueuedConnection）回主线程。",
+        "成员连接复用：把借来的 QSqlDatabase 存成员跨请求用，多线程同用一条连接查询结果串扰（连接也要每请求借还）。"
+      ],
+      "example": "// service 里每请求新建业务对象，状态不共享\nvoid HttpMap::service(HttpRequest& request, HttpResponse& response)\n{\n    QString requestPath = request.getPath();   // 局部变量，各线程一份\n    if (requestPath.startsWith(\"/emp/\")) {\n        bool ok = false;\n        int id = requestPath.mid(5).toInt(&ok);\n        if (!ok) { sendHtml(response, 404, pageShell(\"404\", \"员工不存在\")); return; }\n        EmpPage page;                          // 每请求新建，用完即弃\n        sendHtml(response, 200, pageShell(\"员工信息\", page.detailBody(id)));\n        return;\n    }\n    // 需要通知 GUI 时发信号（自动 QueuedConnection 回主线程），不直接动 QWidget\n    // emit requestLogged(requestPath);\n}"
     }
   ],
   "quizzes": [
@@ -1493,6 +1849,266 @@
       "options": [],
       "answer": "每个槽都要先取当前活动文档，抽成 activeEdit() 后每槽一行、判空只写一处。判空一：activeSubWindow() 无文档时为 nullptr；判空二：widget() 用 qobject_cast<TextEdit*> 转换并判空，类型不符返回 nullptr 直接返回，避免 reinterpret_cast 无检查强转。",
       "explanation": "考察重复动作抽小函数与转换安全。"
+    },
+    {
+      "id": "q-qt-pool-exhaust",
+      "subject": "Qt",
+      "chapter": "QtSql 数据库",
+      "learnedAt": "2026-12-18",
+      "type": "选择题",
+      "question": "grey 的员工系统连接池只借不还（closeConnection 从未调用），SysReset 一次重置借 2 条连接。设 maxConnectionCount=10，连续点多次重置后会发生什么？",
+      "options": [
+        "连接池自动扩容到 20 条，不受影响",
+        "借满 10 条后 openConnection 返回无效 QSqlDatabase，后续重置/查库静默失败",
+        "程序立即崩溃并弹出错误对话框",
+        "连接池会自动回收最久未用的连接"
+      ],
+      "answer": 1,
+      "explanation": "池的上限是硬的：used 队列只增不减，借满后 openConnection 走「已达最大连接数」分支返回 QSqlDatabase()（database.cpp:108-113）。拿到无效连接的代码若不判 isOpen()，exec 静默失败、界面无提示。修法：每次借用配对 closeConnection 归还，一次操作只借一条。"
+    },
+    {
+      "id": "q-qt-data-select-cost",
+      "subject": "Qt",
+      "chapter": "QtSql 数据库",
+      "learnedAt": "2026-12-18",
+      "type": "简答题",
+      "question": "EmpController::data() 在每次 DisplayRole 调用时都执行 getDeptId2Text() 全表查 dept 建映射（empcontroller.cpp:16 + func.cpp:5-17）。为什么这会让员工表格明显卡顿？应该怎么改？",
+      "options": [],
+      "answer": "data() 是模型被视图高频调用的函数：表格每显示一个单元格、每次滚动/刷新都会对可见单元格逐个调 data()。在里面做全表 select 等于一屏几十个单元格就查几十次库，数据库往返开销被放大几十倍。改法：映射只在部门数据变化时刷新一次并缓存（deptId2Text/deptName2Id 保持最新），data() 只查缓存表、绝不查库；部门页增删改提交成功后调用一次刷新函数。查表用 value(id, \"未知部门\") 而不是 []，避免未知 id 插入空字符串。",
+      "explanation": "data() 的契约是「快速返回已备好的数据」：它被视图按单元格高频调用，任何查库/IO 放进去都会被调用次数放大。缓存+变更点刷新是标准解法；12 月 15 日提出、本版仍未修。"
+    },
+    {
+      "id": "q-qt-delete-order-set",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-18",
+      "type": "选择题",
+      "question": "EmpWidget::doDelete() 把选中行号放进 QSet<int> 再逐个 model->removeRow(row)（empwidget.cpp:85-94）。选中第 2、5、8 行删除时，为什么可能删错行？",
+      "options": [
+        "QSet 会把行号自动排序，不会删错",
+        "removeRow 后后面的行号前移，且 QSet 遍历顺序不保证从大到小，先删小行号会让大行号指向别的行",
+        "removeRow 只能删一行，多行删除必须用 removeRows",
+        "QSet 里的行号是字符串，需要先转 int"
+      ],
+      "answer": 1,
+      "explanation": "两个问题叠加：① 删除第 2 行后原第 5、8 行变成第 4、7 行，继续按旧行号删就删错；② QSet 无序，遍历顺序不保证。修法：把行号收集到 QList 排序后从大到小删（删大行号不影响小行号），或用 beginRemoveRows 批量删。12 月 15 日提出、本版仍未修。"
+    },
+    {
+      "id": "q-qt-editrole-combo-zero",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-18",
+      "type": "简答题",
+      "question": "员工页部门列：data() 只对 DisplayRole 把部门 id 转成名称，EditRole 仍返回数字 id；EmpDelegate 只重写了 createEditor、没有 setEditorData；setData 里用 deptName2Id[name] 查 id。双击部门单元格打开下拉、什么都不选直接关闭再提交，部门为什么可能变成 0？",
+      "options": [],
+      "answer": "编辑器打开时用 EditRole 读当前值——拿到的是数字 id（如 3），而下拉框选项是部门名称文本，setEditorData 缺失导致下拉无法选中当前部门、停在空白/第一项；关闭编辑器时若把空文本或不匹配文本写回，setData 里 deptName2Id[name] 对不存在的名字用 [] 查表会插入默认值 0，于是部门 id 被写成 0。修法三件：data() 对 EditRole 也返回部门名称；EmpDelegate 补 setEditorData 用 findText 选中当前部门；setData 用 value(name, -1) 并对查不到的情况拒绝写入。验收：打开编辑器→不选→关闭→提交，部门不变。",
+      "explanation": "显示走 DisplayRole、编辑走 EditRole，两条路的值必须同一种表示（都用名称），否则编辑器读到的和选项对不上；[] 查表插入默认值是 QMap 的经典坑。12 月 15 日提出、本版仍未修。"
+    },
+    {
+      "id": "q-qt-qrc-password",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-18",
+      "type": "选择题",
+      "question": "员工系统的 db.ini（含数据库密码）通过 mysql_ini.qrc 编译进 exe。关于密码保密性，正确的是？",
+      "options": [
+        "qrc 资源会被加密，密码是安全的",
+        "qrc 只是把文件原样打包进 exe，拿到 exe 就能提取出 ini 明文密码，等于公开",
+        "只要 ini 里密码写成星号就安全",
+        "exe 在自己电脑上，所以无所谓，任何场景都安全"
+      ],
+      "answer": 1,
+      "explanation": "Qt 资源系统不做加密：qrc 文件内容明文编译进 exe，用资源查看工具/strings 即可读出。练习阶段可接受，但真实部署密码必须放 exe 外的本地配置或环境变量、不进仓库；另外 deptwidget.cpp:12 还把 password() qDebug 打印到控制台，要删。"
+    },
+    {
+      "id": "q-qt-edit-strategy-diff",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-18",
+      "type": "选择题",
+      "question": "QSqlTableModel 的 OnRowChange 与 OnManualSubmit 两种编辑策略，区别是？",
+      "options": [
+        "OnRowChange 只能改一行，OnManualSubmit 能改多行",
+        "OnRowChange 改完一行自动提交写库；OnManualSubmit 只缓存改动，调用 submitAll() 才写库、可 revertAll() 撤销",
+        "OnManualSubmit 不需要数据库连接",
+        "两者没有区别，只是名字不同"
+      ],
+      "answer": 1,
+      "explanation": "默认策略 OnRowChange：焦点离开改过的行就自动 UPDATE 入库，改错无撤销。OnManualSubmit：改动先缓存在模型里，submitAll() 统一写库、revertAll() 可放弃。grey 的员工页用 OnManualSubmit 配提交按钮；部门页没设策略走默认自动提交、按钮又没接通，改一格就入库且 id 列可改——应改为 OnManualSubmit。"
+    },
+    {
+      "id": "q-qt-http-thread-db",
+      "subject": "Qt",
+      "chapter": "QtSql 数据库",
+      "learnedAt": "2026-12-18",
+      "type": "简答题",
+      "question": "如果给 HttpMap 的 /emp 页面接上查库，在 service() 里直接用主线程借出的 globalDataBase 查员工表，为什么危险？正确做法是什么？",
+      "options": [],
+      "answer": "QSqlDatabase 连接只能在创建它的线程使用（线程亲和）：globalDataBase 在主线程由 main 借出，service() 跑在 QtWebApp 的工作线程里，跨线程用同一连接属未定义行为，可能警告、查不到数据甚至崩溃；且多个请求线程会同时用这条连接、结果串扰。正确做法：每个请求在本线程从连接池借一条（ConnectionPool::openConnection()）、用 QSqlQuery 查、用完 closeConnection() 归还；不把连接存成员、不碰 QWidget。",
+      "explanation": "连接池的价值正在于此：GUI 用自己的连接，HTTP 工作线程各借各的。线程亲和是 QtSql 的硬规则，不是风格问题。"
+    },
+    {
+      "id": "q-qt-setfilename-sideeffect",
+      "subject": "Qt",
+      "chapter": "文件与对话框",
+      "learnedAt": "2026-12-18",
+      "type": "简答题",
+      "question": "SysResetWidget 打开数据库的 lambda 里有 file.setFileName(\"\")（sysresetwidget.cpp:12），重置流程读完文件后又触发了这个按钮。为什么第二次点重置会要求重新选文件？setFileName(\"\") 还有什么附带作用？",
+      "options": [],
+      "answer": "setFileName(\"\") 把 QFile 的文件名清空，重置流程在读完 SQL 后触发开库按钮、执行到这行把刚选的文件名清掉，所以第二次重置时 file 已无文件名、只能重新选。附带作用：对已打开的 QFile 调 setFileName 会先关闭文件——老版本「文件没关、第二次重置静默失败」的问题被这行顺带掩盖了，但代价是每次都要重选。正确做法：选文件与开库分开管理，读完显式 file.close()，不要靠 setFileName(\"\") 的副作用关文件；取消选择时先判空再打日志（现在 :74-83 是先打日志后判空）。",
+      "explanation": "QFile::setFileName 对已打开文件会先 close 再换名——理解副作用才能解释「文件没关却没出第二次失败」的假象。"
+    },
+    {
+      "id": "q-qt-alt-click-button",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-18",
+      "type": "简答题",
+      "question": "猜数字 proj4：Alt+左键点在数字按钮上，窗口的 mousePressEvent 收不到、反而输入了那个数字；Alt+左键点在标签上却能重来。为什么？怎么修？",
+      "options": [],
+      "answer": "事件先送到最内层控件：QPushButton 对鼠标按下调用 accept()（它要处理按下态与点击），accept 截断传播，事件到不了窗口，且按钮照常触发 clicked 输入数字；QLabel 对鼠标按下默认 ignore，事件继续向父传播到窗口 mousePressEvent，Alt 重来生效。修法二选一：① 在 PushButton 子类重写 mousePressEvent，Alt/Ctrl 时 event->ignore() 后 return，让事件传播到窗口（改动最小）；② qApp 事件过滤器在分发前拦截 MouseButtonPress 判修饰键。proj4 的 PushButton 只做了信号转换、没重写事件函数，所以与 proj3 一样。",
+      "explanation": "accept/ignore 决定传播链的生死：按钮 accept 鼠标按下是它能被点击的前提；要让窗口收到组合点击，必须在按钮处 ignore 或在分发前用过滤器截获。"
+    },
+    {
+      "id": "q-qt-digit-propagation",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-18",
+      "type": "简答题",
+      "question": "猜数字里焦点在某个数字按钮上时，按键盘数字键 5，窗口的 keyPressEvent 为什么能收到？写出完整传播链，并说明焦点在窗口本身时有何不同。",
+      "options": [],
+      "answer": "链：按键事件先送达焦点控件（按钮 5）→ QPushButton 的 keyPressEvent 只处理空格/回车，对数字键不处理、默认 ignore → 事件向父控件传播 → 到达 GuessWidget::keyPressEvent → event->text() 为 \"5\"，btns[\"5\"]->sendText(\"5\") 进入 playGame 输入数字。焦点在窗口本身时事件直接送达窗口 keyPressEvent，链更短、结果相同。差别在空格：焦点在按钮时空格被按钮 accept 触发 clicked（二次输入），焦点在窗口时空格到窗口 keyPressEvent、toInt 失败被忽略。",
+      "explanation": "键盘事件走焦点链、鼠标事件走命中链，两条链的「第一站」不同；按钮对数字键 ignore、对空格 accept，是键盘作业一半成立的根源。"
+    },
+    {
+      "id": "q-qt-space-retrigger",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-18",
+      "type": "选择题",
+      "question": "猜数字 proj4：鼠标点过按钮 5 之后按空格，又输入了一个 5。原因与正确防护是？",
+      "options": [
+        "空格键的 text() 是 \"5\"，窗口误判",
+        "按钮默认 StrongFocus，点过后获得焦点；空格被焦点按钮 accept 并触发 clicked。防护：按钮 setFocusPolicy(Qt::NoFocus)，或用 qApp 过滤器拦空格",
+        "在窗口 keyPressEvent 里判空格 return 即可，焦点在哪都行",
+        "把空格键从键盘上禁用"
+      ],
+      "answer": 1,
+      "explanation": "焦点按钮对空格 KeyPress accept、松开触发 clicked，于是 sendText(\"5\") 再走一遍。在窗口 keyPressEvent 拦空格没用——事件被按钮吃掉、传播不到窗口。防护：按钮设 NoFocus（最简单），或 qApp 事件过滤器在分发前拦空格/回车；另外长按连发用 isAutoRepeat() 拦。"
+    },
+    {
+      "id": "q-qt-toint-ok",
+      "subject": "Qt",
+      "chapter": "容器与字符串",
+      "learnedAt": "2026-12-18",
+      "type": "简答题",
+      "question": "guesswidget.cpp 的 keyReleaseEvent 里写 int keyNum = event->text().toInt(); 然后判 keyNum 在 0-9 之间就打印「数字松开」。按任意字母键松开时为什么会误报「数字 0 松开」？怎么改？",
+      "options": [],
+      "answer": "toInt() 不带 ok 参数时，转换失败返回 0 且无从区分「真的是 0」和「转换失败」；字母键 text() 转 int 失败得 0，落在 0-9 区间内，于是误报。改法：bool ok=false; int keyNum=event->text().toInt(&ok); if (ok && keyNum>=0 && keyNum<=9) 才处理——keyPressEvent 里已经是带 &OK 的正确写法，keyReleaseEvent 漏了。更稳的是直接判 event->key() 在 Qt::Key_0..Key_9 之间，不依赖 text()。",
+      "explanation": "toInt 的失败返回值 0 与合法输入 0 撞车，必须用 ok 出参区分；这是 grey 代码里同一文件一处对、一处错的对照点。"
+    },
+    {
+      "id": "q-qt-map-value-lookup",
+      "subject": "Qt",
+      "chapter": "容器与字符串",
+      "learnedAt": "2026-12-18",
+      "type": "选择题",
+      "question": "猜数字键盘路径写 btns[event->text()]->sendText(...)，此前已用 toInt(&OK) 验证过是数字。把 btns[text] 换成 btns.value(text) 的好处是？",
+      "options": [
+        "value() 查找速度更快",
+        "[] 在键不存在时会插入一个 nullptr 默认值并返回它、随后解引用崩溃；value() 查不到返回 nullptr 可判空，且不污染 map",
+        "value() 会自动创建缺失的按钮",
+        "没有区别"
+      ],
+      "answer": 1,
+      "explanation": "QMap::operator[] 是「查+插」二合一：键不存在时插入默认构造值（指针即 nullptr）并返回，紧接着 ->sendText 就是空指针解引用；还会往 map 里塞垃圾键。value() 纯查找、查不到返回 nullptr，配合判空使用：if (auto *b = btns.value(text)) b->sendText(text);。当前代码靠前面的 toInt 验证兜底才没出事，防御性写法应换 value()。"
+    },
+    {
+      "id": "q-qt-route-exact-miss",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "type": "选择题",
+      "question": "HttpMap 用 == 精确匹配五条路径（/、/emp、/emp/7800、/dept、/dept/66）。浏览器访问 /emp/7801 会落到哪？",
+      "options": [
+        "/emp 员工列表页",
+        "/emp/7800 的员工页（自动匹配最接近的）",
+        "兜底页（「你查找的网页走丢啦」），且状态码是默认 200",
+        "服务器报错 500"
+      ],
+      "answer": 2,
+      "explanation": "== 只认完全相同的字符串：/emp/7801 与五条写死路径都不相等，落进最后的兜底分支；兜底没调 setStatus，返回默认 200。修法：/emp/ 前缀匹配后解析路径参数 id 查库（见 code-qt-route-param），兜底补 setStatus(404)。"
+    },
+    {
+      "id": "q-qt-fallback-status",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "type": "选择题",
+      "question": "HttpMap 兜底页只调了 response.write(...)，没调 setStatus。浏览器收到的状态码是？为什么这是问题？",
+      "options": [
+        "404，因为内容写的是找不到",
+        "200（HttpResponse 默认状态），机器会以为页面存在，链接检查与监控全部误判",
+        "500",
+        "没有状态码，浏览器拒绝显示"
+      ],
+      "answer": 1,
+      "explanation": "状态码默认 200，不调 setStatus 就按成功返回。页面内容写「走丢啦」是给人看的，状态码是给机器看的：搜索引擎、链接检查、健康监控都看状态码。兜底必须 setStatus(404, \"Not Found\") 再写页面体。"
+    },
+    {
+      "id": "q-qt-content-type-missing",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "type": "简答题",
+      "question": "HttpMap 所有分支都不设 Content-Type 响应头，页面里有 <meta charset=\"UTF-8\">。缺了 Content-Type 头会有什么后果？应该怎么补？",
+      "options": [],
+      "answer": "浏览器要靠 Content-Type 判断内容类型与字符编码：不设时它只能靠嗅探和 meta 猜，中文页面在部分浏览器/代理下会按本地编码（如 GBK）解码成乱码，且 meta 的优先级低于响应头、并不总被采信。补法：在第一次 write 之前 response.setHeader(\"Content-Type\", \"text/html; charset=utf-8\")，每个分支都设（或抽 sendHtml 小函数统一设状态码+头+体）。顺序必须是先 setStatus/setHeader 再 write，头发出后改不了。",
+      "explanation": "响应三件套缺一不可：状态码给机器、Content-Type 定编码、响应体给人看。meta charset 只是兜底，不能替代响应头。"
+    },
+    {
+      "id": "q-qt-edit-library",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "type": "简答题",
+      "question": "proj1 为了改默认错误文案，直接改了库文件 httprequesthandler.cpp:22；proj2 改为自写 HttpMap 子类。为什么改库源码是不对的做法？",
+      "options": [],
+      "answer": "库文件不属于你的工程：升级/重装 QtWebApp 时改动会被覆盖丢失；与原库做 diff 时分不清哪行是库的、哪行是自己改的，排查问题和协作都困难；且改默认文案根本不需要动库——HttpRequestHandler 的 service() 是虚扩展点，继承重写即可完全控制响应。proj2 的 HttpMap 就是正确演进：库保持原样、业务在子类。已改的库文件应还原（见 code-qt-restore-lib）。",
+      "explanation": "「扩展点」存在的意义就是让你不碰库源码：基类定义接口、子类填行为。改库是把业务焊死在依赖里。"
+    },
+    {
+      "id": "q-qt-service-widget",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "type": "简答题",
+      "question": "想在 HttpMap::service() 里收到请求时直接 ui->textEdit->append(\"有人访问\") 显示到员工系统界面上，为什么危险？正确做法是什么？",
+      "options": [],
+      "answer": "service() 跑在 QtWebApp 的工作线程，QWidget 及其子对象只能在主线程（GUI 线程）操作，跨线程直接调 ui 控件属未定义行为，会警告、显示错乱甚至崩溃。正确做法：HttpMap 发一个信号（如 requestLogged(path)），主窗口用普通 connect 连接到槽——跨线程时 Qt 自动用 QueuedConnection 把调用排队回主线程执行，再在槽里 append 到 textEdit。原则：工作线程只发信号、不碰 GUI 对象。",
+      "explanation": "线程亲和不只数据库有：GUI 对象同样有线程归属。信号槽的队列连接是跨线程通知 GUI 的标准通道。"
+    },
+    {
+      "id": "q-qt-path-param-parse",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "type": "简答题",
+      "question": "写出把路由 /emp/7800 改成路径参数 /emp/{id} 的解析写法要点（以 HttpMap::service 为例）：如何命中、如何取 id、id 非法时怎么办？",
+      "options": [],
+      "answer": "命中：requestPath.startsWith(\"/emp/\") 判前缀（列表页 /emp 单独 == 匹配）；取 id：QString idText = requestPath.mid(5);（\"/emp/\" 长 5）再 bool ok=false; int id=idText.toInt(&ok);；非法处理：!ok（非数字）或查库无此 id 时 setStatus(404) 写错误页并 return；合法则按 id 查一行拼详情页。注意 getPath() 不含查询串，/emp?id=7800 走的是列表分支、参数用 request.getParameter(\"id\") 取。",
+      "explanation": "路径参数把「一个 id 一段代码」变成「一段代码服务所有 id」；toInt 必须带 ok，否则 /emp/abc 会去查 id=0。"
+    },
+    {
+      "id": "q-qt-tab-vs-q-propagation",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-18",
+      "type": "简答题",
+      "question": "事件练习工程里过滤器装在 Widget 自己身上（w.installEventFilter(&w)），eventFilter 判 KeyPress 的 Q 就关闭窗口。焦点在子按钮上时：按 Q 能关窗口、按 Tab 焦点正常切换且过滤器收不到 Tab。分别解释两条链；焦点在 Widget 本身时按 Tab 又会怎样？",
+      "options": [],
+      "answer": "按 Q：事件送达焦点按钮→按钮对 Q 键 ignore→向父传播到 Widget→Widget 的事件先过它身上的过滤器→过滤器判到 Q、close()。按 Tab：Tab 不是普通按键传播——QApplication 在分发前就用它做焦点导航（把焦点移到下一个控件），事件不送达按钮、更不传播，过滤器自然看不到，焦点正常切换。焦点在 Widget 本身时：Tab 事件送达 Widget→先过过滤器→原代码对 KeyPress 一律 return true 拦截，焦点导航被吞、Tab 切不了焦点。修法：过滤器只拦目标键、其余 return 基类放行；要全局拦键把过滤器装到 qApp。",
+      "explanation": "过滤器只看得见「送达被装对象」的事件：传播来的算送达，焦点导航在分发层就被截走的不算。这条区分了传播链与焦点导航两条机制。"
     }
   ],
   "code": [
@@ -1524,9 +2140,9 @@
       "chapter": "模型与视图",
       "learnedAt": "2026-12-14",
       "title": "员工管理系统：员工页增删改查",
-      "description": "EmpWidget 用 EmpController（重写 data/setData 做部门映射）+ QTableView + 三个委托实现员工表增删改。分析删除多行与 data() 性能两个问题。",
+      "description": "EmpWidget 用 EmpController（重写 data/setData 做部门映射）+ QTableView + EmpDelegate 实现员工表增删改。12 月 18 日状态：部门页已绑 dept 表显示但五按钮未接通、默认自动提交；12 月 15 日三处改错（data() 全表查、QSet 无序删除、EditRole 下拉）本版仍未修，已拆成 code-qt-data-cache / code-qt-delete-desc / code-qt-dept-editor 三条练习；部门页接通见 code-qt-dept-connect。",
       "starter": "void EmpWidget::doDelete()\n{\n    QSet<int> rows;\n    for (const auto &index : selectionModel->selectedIndexes())\n        rows.insert(index.row());\n    for (const int &row : rows)\n        model->removeRow(row);   // QSet 无序，且删行后行号前移\n    ui->btnSubmit->clicked();\n    ui->btnFlush->clicked();\n}\n\nQVariant EmpController::data(const QModelIndex &idx, int role) const\n{\n    if (idx.column() == 3 && role == Qt::DisplayRole)\n    {\n        MysqlOpen::getDeptId2Text(deptId2Text);  // 每次显示都查库\n        return deptId2Text[QSqlTableModel::data(idx, role).toInt()];\n    }\n    return QSqlTableModel::data(idx, role);\n}",
-      "solution": "// 改法：\n// 1. 删除：把 rows 排序后从大到小 removeRow，避免行号前移删错\n// 2. data()：映射表只在部门变化时刷新并缓存，data() 只查表不查库\n// 3. deptId2Text[...] 改 value(id, \"未知部门\")，避免插入默认值",
+      "solution": "// 改法（拆成三条练习逐步做）：\n// 1. 删除：行号进 QList 排序后从大到小 removeRow，提交失败 revertAll 不 select（code-qt-delete-desc）\n// 2. data()：映射缓存、部门变更时刷新，data() 只查表；EditRole 也返回名称（code-qt-data-cache）\n// 3. 部门下拉：EmpDelegate 补 setEditorData 选中当前部门，setData 用 value() 判负拒绝写 0（code-qt-dept-editor）\n// 4. 部门页：OnManualSubmit + 表头 + 五按钮 connect，提交成功刷新映射缓存（code-qt-dept-connect）",
       "explanation": "MVC 分层是对的：Model 负责数据转换，View 负责显示，委托负责编辑方式。问题在行号动态性和 data() 的高频调用特性。"
     },
     {
@@ -1649,6 +2265,127 @@
       "starter": "// saveFile / closeFile 里各一处\nTextEdit *edit = reinterpret_cast<TextEdit*>(subWindow->widget());\n// setCoder 里一处\nQAction *action = (QAction*)this->sender();\n// 已是对的写法（不用改）：\nMultEditor *mw = dynamic_cast<MultEditor*>(widgetList.at(i));\nif (mw) { /* ... */ }\nif (event->type() == QEvent::KeyPress) {\n    QKeyEvent *ke = static_cast<QKeyEvent*>(event);\n}",
       "solution": "TextEdit *edit = qobject_cast<TextEdit*>(subWindow->widget());\nif (!edit) return;\nQAction *action = qobject_cast<QAction*>(sender());\nif (!action) return;\n// dynamic_cast 判空：RTTI 检查，失败返回 nullptr，安全；Qt 里更惯用 qobject_cast\n// static_cast 前先判 type：类型已被验证，安全\n// qobject_cast 靠元对象系统检查，reinterpret_cast 与 C 强转无检查，类型不符是未定义行为",
       "explanation": "薄弱点的变化：新代码开始带检查，旧代码还没改。改法统一是 qobject_cast 加判空；判 type 后 static_cast 与 dynamic_cast 判空都已达标。"
+    },
+    {
+      "id": "code-qt-pool-return",
+      "subject": "Qt",
+      "chapter": "QtSql 数据库",
+      "learnedAt": "2026-12-18",
+      "title": "员工系统：连接池借还配对（SysReset 归还）",
+      "description": "SysResetWidget 重置时借 2 条连接（:56 查、:58 执行各借一条）且从不归还，借满 maxConnectionCount 后功能静默失效。改成：一次重置只借一条、判 isOpen、用完 closeConnection 归还；构造里的借用同样归还。验收：把 maxcount 改小后连续重置多次都不失效。",
+      "starter": "// sysresetwidget.cpp 现状（节选）\nif (ConnectionPool::openConnection().isOpen()) { /* 构造里借 1 条，不还 */ }\n// 重置时：\nif (ConnectionPool::openConnection().isOpen())          // :56 借一条只查状态\n{\n    QSqlQuery query = ConnectionPool::openConnection().exec(sqlCmd); // :58 又借一条执行\n    // 两条都不归还\n}",
+      "solution": "// 改法：一次操作借一条，检查与执行共用，用完归还\nQSqlDatabase db = ConnectionPool::openConnection();\nif (!db.isOpen()) {\n    ui->textEdit->append(\"数据库连接不可用，请稍后重试\");\n    return;\n}\nQSqlQuery query = db.exec(sqlCmd);\nif (query.lastError().isValid())\n    ui->textEdit->append(\"重置失败：\" + query.lastError().text());\nelse\n    ui->textEdit->append(\"重置成功\");\nConnectionPool::closeConnection(db);   // 归还，used -> unused\n\n// 构造里同理：借来检查后立即归还，不长期占用\nQSqlDatabase test = ConnectionPool::openConnection();\nbool ok = test.isOpen();\nif (ok) ConnectionPool::closeConnection(test);\n// main 里 globalDataBase 是长期连接，可不归还，但要知道它永久占用一个名额",
+      "explanation": "借还配对是连接池的第一纪律：借的入口和还的出口要成对出现、最好同一作用域。原代码 :56 借一条只为 isOpen 检查、:58 又借一条执行，检查的和执行的还不是同一条连接，既浪费名额又查了个寂寞。"
+    },
+    {
+      "id": "code-qt-dept-connect",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-18",
+      "title": "员工系统：部门页接通按钮与手动提交",
+      "description": "DeptWidget 已绑 dept 表显示（deptwidget.cpp:10-16），但 btnInsert/btnDelete/btnSubmit/btnFlush/btnOpenDB 五个按钮全未接通、默认 OnRowChange 自动提交、无表头、select 返回值未查。补齐：设 OnManualSubmit、表头、五个按钮的 connect、提交失败提示。id 列（第 0 列）应只读。",
+      "starter": "// deptwidget.cpp 现状（节选）\nmodel = new QSqlTableModel(this, globalDataBase);\nqDebug() << model->database().password();   // 密码打日志，要删\nmodel->setTable(\"dept\");\nui->tableView->setModel(model);\nmodel->select();                            // 返回值未查，按钮全未接通",
+      "solution": "// 构造补齐：删掉打印密码那行，补策略/表头/select 检查/按钮接通\nmodel = new QSqlTableModel(this, globalDataBase);\nmodel->setTable(\"dept\");\nmodel->setEditStrategy(QSqlTableModel::OnManualSubmit);\nmodel->setHeaderData(0, Qt::Horizontal, \"部门编号\");\nmodel->setHeaderData(1, Qt::Horizontal, \"部门名称\");\nui->tableView->setModel(model);\nui->tableView->setEditTriggers(QAbstractItemView::DoubleClicked); // 双击才编辑\nif (!model->select())\n    QMessageBox::warning(this, \"提示\", \"读取部门失败：\" + model->lastError().text());\n\nconnect(ui->btnInsert, &QPushButton::clicked, this, [this] {\n    model->insertRecord(model->rowCount(), model->record());\n});\nconnect(ui->btnDelete, &QPushButton::clicked, this, [this] {\n    QModelIndex cur = ui->tableView->currentIndex();\n    if (!cur.isValid()) { ui->textEdit->append(\"请先选中一行\"); return; }\n    model->removeRow(cur.row());\n});\nconnect(ui->btnSubmit, &QPushButton::clicked, this, [this] {\n    if (!model->submitAll()) {\n        QMessageBox::warning(this, \"提示\", \"提交失败：\" + model->lastError().text());\n        model->revertAll();\n        return;\n    }\n    // 部门变了：刷新员工页用的映射缓存\n    getDeptId2Text(deptId2Text);\n    getDeptName2Id(deptName2Id);\n    ui->textEdit->append(\"提交成功\");\n});\nconnect(ui->btnFlush, &QPushButton::clicked, this, [this] { model->select(); });\nconnect(ui->btnOpenDB, &QPushButton::clicked, this, [this] {\n    if (globalDataBase.isOpen()) ui->textEdit->append(\"数据库已连接\");\n    else ui->textEdit->append(\"数据库未连接\");\n});\n// id 列只读：给 tableView 装委托时第 0 列 createEditor 返回 nullptr（同 EmpDelegate 做法）",
+      "explanation": "部门页从「能看」变「能用」的四步：手动提交防误改、按钮接通、表头可读、失败有提示。提交成功后刷新 deptId2Text/deptName2Id 缓存，是员工页 data() 缓存改造的刷新点（见 code-qt-data-cache）。"
+    },
+    {
+      "id": "code-qt-data-cache",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-18",
+      "title": "员工系统：data() 缓存部门映射（12月15日改错一，本版未修）",
+      "description": "EmpController::data() 每次 DisplayRole 调用都执行 getDeptId2Text() 全表查 dept（empcontroller.cpp:16），表格滚动就卡。改成：映射只在部门变化时刷新并缓存，data() 只查表；未知 id 用 value() 兜底。刷新点：部门页提交成功后、员工页打开时各刷一次。",
+      "starter": "QVariant EmpController::data(const QModelIndex &idx, int role) const\n{\n    if (idx.column() == 3)\n    {\n        if (role == Qt::DisplayRole)\n        {\n             getDeptId2Text(deptId2Text);   // 每次显示都全表查库\n             int deptId = QSqlTableModel::data(idx, role).toInt();\n             return deptId2Text[deptId];    // [] 未知 id 插入空串\n        }\n    }\n    return QVariant(QSqlTableModel::data(idx, role));\n}",
+      "solution": "// data() 只查缓存，绝不查库\nQVariant EmpController::data(const QModelIndex &idx, int role) const\n{\n    if (idx.column() == 3 && (role == Qt::DisplayRole || role == Qt::EditRole))\n    {\n        int deptId = QSqlTableModel::data(idx, Qt::DisplayRole).toInt();\n        return deptId2Text.value(deptId, \"未知部门\");  // value() 不插入默认值\n    }\n    return QSqlTableModel::data(idx, role);\n}\n\n// 刷新点（部门变化时才调，不在 data 里）：\n// 1) EmpWidget 构造/打开时：getDeptId2Text(deptId2Text); getDeptName2Id(deptName2Id);\n// 2) DeptWidget 提交成功后：同样两行（见 code-qt-dept-connect）\n// getDeptId2Text/getDeptName2Id 本身保持不变（func.cpp 全表查一次是对的）",
+      "explanation": "data() 被视图按单元格高频调用，查库必须搬出去：缓存的本质是把「每次现算」变成「变更时算一次」。EditRole 一并返回名称，是为部门下拉编辑器铺路（见 code-qt-dept-editor）。"
+    },
+    {
+      "id": "code-qt-delete-desc",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-18",
+      "title": "员工系统：多行删除从大到小（12月15日改错二，本版未修）",
+      "description": "EmpWidget::doDelete() 用 QSet 收集行号后无序 removeRow（empwidget.cpp:85-94）：删小行号后大行号前移、删错行。改成：行号进 QList、排序后从大到小删；提交失败时不要紧接着 select() 把未提交改动冲掉（现在 :96-98 提交失败也刷新）。",
+      "starter": "void EmpWidget::doDelete()\n{\n    QItemSelectionModel *selectionModel = ui->tableView->selectionModel();\n    QModelIndexList indexList = selectionModel->selectedIndexes();\n    if (indexList.size() == 0) { ui->textEdit->append(\"请选择数据后再点'删除'\"); return; }\n    QSet<int> rows;\n    for (const auto &index : indexList) rows.insert(index.row());\n    for (const int &row : rows)\n        model->removeRow(row);          // QSet 无序 + 删行后行号前移 = 删错\n    ui->btnSubmit->clicked();\n    ui->btnFlush->clicked();            // 提交失败也 select，改动被冲掉\n}",
+      "solution": "void EmpWidget::doDelete()\n{\n    QItemSelectionModel *selectionModel = ui->tableView->selectionModel();\n    QModelIndexList indexList = selectionModel->selectedIndexes();\n    if (indexList.isEmpty()) { ui->textEdit->append(\"请选择数据后再点'删除'\"); return; }\n\n    QList<int> rows;\n    for (const auto &index : indexList)\n        if (!rows.contains(index.row())) rows.append(index.row());\n    std::sort(rows.begin(), rows.end(), std::greater<int>());  // 从大到小\n    for (int row : rows)\n        model->removeRow(row);          // 删大行号不影响小行号\n\n    if (!model->submitAll()) {\n        QMessageBox::warning(this, \"提示\", \"删除提交失败：\" + model->lastError().text());\n        model->revertAll();             // 失败回滚，不 select 冲掉现场\n        return;\n    }\n    model->select();\n    ui->textEdit->append(\"删除成功\");\n}",
+      "explanation": "行号是动态的：删一行，后面所有行号减一。从大到小删时，先删的行号都比待删的大、不影响待删行号的指向。顺带修掉「提交失败还 select」的连锁问题——select 会丢弃模型里未提交的改动。"
+    },
+    {
+      "id": "code-qt-dept-editor",
+      "subject": "Qt",
+      "chapter": "模型与视图",
+      "learnedAt": "2026-12-18",
+      "title": "员工系统：部门下拉 EditRole 与 setEditorData（12月15日改错三，本版未修）",
+      "description": "部门列编辑三连坑：data() 的 EditRole 返回数字 id（编辑器读不到名称）、EmpDelegate 无 setEditorData（下拉选不中当前部门）、setData 用 deptName2Id[name]（查不到写 0）。补齐三处，验收：打开下拉不选直接关、提交后部门不变。",
+      "starter": "// empcontroller.cpp 现状要点：data() 只转 DisplayRole；setData 里\nint deptId = deptName2Id[deptName];   // 名字查不到 -> [] 插入 0\n\n// empdelegate.cpp 现状：只有 createEditor（第 3 列造下拉），无 setEditorData",
+      "solution": "// 1) data()：EditRole 也返回名称（与 DisplayRole 同表示）\nif (idx.column() == 3 && (role == Qt::DisplayRole || role == Qt::EditRole)) {\n    int deptId = QSqlTableModel::data(idx, Qt::DisplayRole).toInt();\n    return deptId2Text.value(deptId, \"未知部门\");\n}\n\n// 2) setData()：查不到就拒绝写入，不写 0\nif (index.column() == 3) {\n    int deptId = deptName2Id.value(value.toString(), -1);\n    if (deptId < 0) return false;\n    return QSqlTableModel::setData(index, QVariant(deptId), role);\n}\n\n// 3) EmpDelegate 补 setEditorData：打开下拉时选中当前部门\nvoid EmpDelegate::setEditorData(QWidget *editor, const QModelIndex &index) const\n{\n    if (index.column() == 3) {\n        auto *cbx = qobject_cast<QComboBox*>(editor);\n        if (cbx) {\n            int pos = cbx->findText(index.data(Qt::EditRole).toString());\n            if (pos >= 0) cbx->setCurrentIndex(pos);\n        }\n        return;\n    }\n    QItemDelegate::setEditorData(editor, index);\n}\n// 头文件 EmpDelegate 补声明：void setEditorData(QWidget*, const QModelIndex&) const;",
+      "explanation": "显示与编辑必须同一种表示：DisplayRole 给人看名称、EditRole 给编辑器也必须是名称，下拉才能 findText 选中。setEditorData 是委托的「把模型值塞进编辑器」钩子，缺了它编辑器就是空白开局；value()+判负数堵住 [] 写 0 的洞。"
+    },
+    {
+      "id": "code-qt-pushbutton-ignore",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-18",
+      "title": "猜数字：PushButton 补 mousePressEvent ignore",
+      "description": "proj4 的 PushButton 只做了信号转换（sendText），没重写 mousePressEvent，Alt+点数字按钮仍被按钮 accept 截断、误输数字。在 PushButton 里重写 mousePressEvent：Alt/Ctrl 时 ignore 放行到窗口，普通点击走基类。窗口侧 mousePressEvent 已有处理，只需把 modifiers 的 == 改 &。",
+      "starter": "// pushbutton.h 现状：只有 sendText 信号与 send_text/init，无事件重写\nclass PushButton : public QPushButton\n{\n    Q_OBJECT\npublic:\n    PushButton(const QString &text, QWidget *parent = nullptr);\nsignals:\n    void sendText(QString text);\nprivate:\n    void send_text();\n    void init();\n};",
+      "solution": "// pushbutton.h 补声明（protected 区）\nprotected:\n    void mousePressEvent(QMouseEvent *event) override;\n// 头文件补 #include <QMouseEvent>\n\n// pushbutton.cpp 补实现\nvoid PushButton::mousePressEvent(QMouseEvent *event)\n{\n    if (event->button() == Qt::LeftButton &&\n        (event->modifiers() & (Qt::AltModifier | Qt::ControlModifier))) {\n        event->ignore();   // 放行：传播到 GuessWidget::mousePressEvent\n        return;\n    }\n    QPushButton::mousePressEvent(event);  // 普通点击：保持按下态与 clicked\n}\n\n// guesswidget.cpp 窗口侧顺带把 == 改位与（多修饰键组合也生效）：\nif (event->button() == Qt::LeftButton && (event->modifiers() & Qt::AltModifier)) reGame();\nelse if (event->button() == Qt::LeftButton && (event->modifiers() & Qt::ControlModifier)) close();",
+      "explanation": "子类正是拦截位置：ignore 一行就把组合点击还给窗口已有的处理，不用动窗口逻辑。验收：Alt+点 5 只重来不输入 5、Ctrl+点任意按钮关闭、普通点击照常、点标签 Alt+左键仍重来。"
+    },
+    {
+      "id": "code-qt-keyboard-guard",
+      "subject": "Qt",
+      "chapter": "事件机制",
+      "learnedAt": "2026-12-18",
+      "title": "猜数字：键盘防护三件套（连发/空格/退格）",
+      "description": "proj4 键盘三个洞：长按数字连发（isAutoRepeat 未拦）、点过按钮后空格二次触发、无退格删一位。补齐：keyPressEvent 开头拦 isAutoRepeat、退格删末位并刷新 LCD、按钮创建时 setFocusPolicy(NoFocus) 防空格触发；顺带把 btns[text] 换 value() 判空、keyReleaseEvent 的 toInt 带 ok。",
+      "starter": "void GuessWidget::keyPressEvent(QKeyEvent *event)\n{\n    bool OK = false;\n    int keyNum = event->text().toInt(&OK);\n    if (OK && keyNum >= 0 && keyNum <= 9) {\n        btns[event->text()]->sendText(event->text());  // [] 靠验证兜底\n        // 高亮处理……\n    }\n}\nvoid GuessWidget::keyReleaseEvent(QKeyEvent *event)\n{\n    int keyNum = event->text().toInt();   // 不带 ok：字母误报数字 0\n    if (keyNum >= 0 && keyNum <= 9) qDebug() << \"数字:\" << keyNum << \"松开\";\n}",
+      "solution": "// 构造创建按钮处加一行：按钮不抢焦点，空格不再二次触发\nbtn->setFocusPolicy(Qt::NoFocus);\n\nvoid GuessWidget::keyPressEvent(QKeyEvent *event)\n{\n    if (event->isAutoRepeat()) return;              // 1) 长按连发只认第一次\n    if (event->key() == Qt::Key_Backspace) {        // 2) 退格删一位\n        globalText.chop(1);\n        lcdNumber->display(globalText.isEmpty() ? \"0\" : globalText);\n        return;\n    }\n    bool OK = false;\n    int keyNum = event->text().toInt(&OK);\n    if (!OK || keyNum < 0 || keyNum > 9) return;\n    PushButton *btn = btns.value(event->text());    // 3) value() 判空，不用 []\n    if (!btn) return;\n    if (globalCurrentBtn) globalCurrentBtn->setStyleSheet(btnDefaultStyle);\n    btn->sendText(event->text());\n    btn->setStyleSheet(btnCurrentStyle);\n    globalCurrentBtn = btn;\n}\n\nvoid GuessWidget::keyReleaseEvent(QKeyEvent *event)\n{\n    bool ok = false;\n    int keyNum = event->text().toInt(&ok);          // 带 ok，字母不再误报 0\n    if (ok && keyNum >= 0 && keyNum <= 9) qDebug() << \"数字:\" << keyNum << \"松开\";\n}",
+      "explanation": "三件套各堵一个洞：isAutoRepeat 堵长按、NoFocus 堵空格二次触发（窗口拦空格没用，事件被焦点按钮吃掉）、退格给输错留后路。value() 与 toInt(&ok) 是顺带的防御性修正。"
+    },
+    {
+      "id": "code-qt-random-generator",
+      "subject": "Qt",
+      "chapter": "容器与字符串",
+      "learnedAt": "2026-12-18",
+      "title": "猜数字：qrand 换 QRandomGenerator 与 getRes 防多字符",
+      "description": "reGame() 用 qrand()%90+10 出题（无种子、每局序列相同，Qt6 已移除 qrand）；getRes 状态机按单字符写，send_text 空文本发 \"Hello\" 会让 globalText 凑不满 2 位卡死。换 QRandomGenerator::global()->bounded(10,100)，getRes 入口只收单字符数字，删掉 \"Hello\" 分支。",
+      "starter": "void GuessWidget::reGame()\n{\n    lcdNumber->display(\"0\");\n    globalText.clear();\n    globalData = qrand() % 90 + 10;    // 无种子：每次启动序列相同；Qt6 已移除\n    messageLabel->setText(\"新游戏开始啦，请开始\");\n}\n// getRes：globalText.size()!=2 就 += currentText（多字符会越过 ==2 卡死）\n// pushbutton.cpp：text 为空时 emit sendText(\"Hello\")（测试残留）",
+      "solution": "#include <QRandomGenerator>\n\nvoid GuessWidget::reGame()\n{\n    lcdNumber->display(\"0\");\n    globalText.clear();\n    globalData = QRandomGenerator::global()->bounded(10, 100);  // [10,100) 两位数，自带种子\n    messageLabel->setText(\"新游戏开始啦，请开始\");\n}\n\n// getRes 入口防多字符：只收单个数字字符\nvoid GuessWidget::getRes(QString currentText)\n{\n    if (currentText.size() != 1 || !currentText[0].isDigit()) return;\n    if (globalText.size() < 2) {\n        globalText += currentText;\n        lcdNumber->display(globalText);\n    }\n    if (globalText.size() == 2) {\n        // 原判定逻辑不变；顺手把 sytle= 改回 style=（颜色才生效）\n    }\n}\n\n// pushbutton.cpp：删掉空文本发 \"Hello\" 的分支\nvoid PushButton::send_text()\n{\n    if (this->text().isEmpty()) return;\n    emit sendText(this->text());\n}",
+      "explanation": "QRandomGenerator::global() 是 Qt5.10+ 的标准随机源：自动播种、bounded 直接给区间、Qt6 兼容。状态机的前提（每次进一个字符）要在入口守住，多字符输入直接拒绝而不是让状态机卡死；前导零永不命中的老问题可顺手在首位为 0 时提示重输。"
+    },
+    {
+      "id": "code-qt-route-param",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "title": "HttpMap：/emp/{id} 路径参数解析",
+      "description": "HttpMap 现用 == 写死 /emp/7800、/dept/66，正文还写错成 8800。改成路径参数：/emp 列表页、/emp/{id} 按 id 查库拼详情、id 非法或查不到回 404。查库在本线程借连接（不用 globalDataBase），数据拼 HTML 前转义。",
+      "starter": "// httpmap.cpp 现状（节选）\nif (requestPath == \"/emp/7800\")\n{\n    string text = R\"(...<H2>员工信息:8800</H2>...)\";  // id 写死、正文还写错\n    response.write(QString(text.data()).toUtf8(), true);\n    return;\n}",
+      "solution": "if (requestPath.startsWith(\"/emp/\")) {\n    bool ok = false;\n    int id = requestPath.mid(5).toInt(&ok);        // \"/emp/\" 之后是 id\n    if (!ok) { sendHtml(response, 404, pageShell(\"404\", \"员工不存在\")); return; }\n\n    QSqlDatabase db = ConnectionPool::openConnection();  // 工作线程各借一条\n    if (!db.isOpen()) { sendHtml(response, 500, pageShell(\"500\", \"数据库不可用\")); return; }\n    QSqlQuery query(db);\n    query.prepare(\"SELECT id, name FROM emp WHERE id = ?\");  // 列名按实际表结构调整\n    query.addBindValue(id);\n    query.exec();\n    if (!query.next()) {\n        ConnectionPool::closeConnection(db);\n        sendHtml(response, 404, pageShell(\"404\", \"员工不存在\"));\n        return;\n    }\n    QString body = \"<h1>员工信息</h1><p>编号：\" + query.value(0).toString()\n                 + \"</p><p>姓名：\" + query.value(1).toString().toHtmlEscaped() + \"</p>\";\n    ConnectionPool::closeConnection(db);\n    sendHtml(response, 200, pageShell(\"员工信息\", body));\n    return;\n}\n// /dept/{id} 同理：startsWith(\"/dept/\") + mid(6) + 查 dept 表",
+      "explanation": "路径参数一段代码服务所有 id：前缀命中、mid 截参、toInt(&ok) 验参、查不到 404。prepare+addBindValue 防 SQL 注入；toHtmlEscaped 防数据里的 < 破坏页面。sendHtml/pageShell 见 qt-http-response-parts 与 qt-page-delivery-routes。"
+    },
+    {
+      "id": "code-qt-response-404",
+      "subject": "Qt",
+      "chapter": "HTTP 服务",
+      "learnedAt": "2026-12-18",
+      "title": "HttpMap：兜底 404 与 Content-Type",
+      "description": "HttpMap 兜底页返回默认 200 且全站不设 Content-Type。补齐：抽 sendHtml 统一设状态码+Content-Type+响应体，兜底用 404，正常分支用 200。顺序：先 setStatus/setHeader 后 write，最后一块 write 传 true。",
+      "starter": "// httpmap.cpp 兜底现状（节选）\nstring text = R\"(...<H2>你查找的网页走丢啦</H2>...)\";\nresponse.write(QString(text.data()).toUtf8(), true);  // 默认 200、无 Content-Type\nreturn;",
+      "solution": "// httpmap.cpp 顶部加小函数（或放 HttpMap 私有成员）\nvoid sendHtml(HttpResponse& response, int status, const QString& html)\n{\n    response.setStatus(status, status == 200 ? \"OK\" : \"Not Found\");\n    response.setHeader(\"Content-Type\", \"text/html; charset=utf-8\");\n    response.write(html.toUtf8(), true);\n}\n\n// 兜底分支改为：\nsendHtml(response, 404,\n    \"<html><body><h1>404</h1><p>你查找的网页走丢啦</p>\"\n    \"<a href=\\\"/\\\">回首页</a></body></html>\");\nreturn;\n\n// 其余分支把 response.write(QString(text.data()).toUtf8(), true)\n// 换成 sendHtml(response, 200, QString::fromStdString(text));",
+      "explanation": "状态码给机器看、页面给人看：404 时照样写友好页面体。sendHtml 把三件套收进一个函数，全站分支共用、不会再漏设。验收：开发者工具 Network 面板里不存在的路径显示 404、正常页 200 且 Content-Type 带 charset。"
+    },
+    {
+      "id": "code-qt-restore-lib",
+      "subject": "Qt",
+      "chapter": "工程与文件组织",
+      "learnedAt": "2026-12-18",
+      "title": "还原库内改动：httprequesthandler 文案改子类",
+      "description": "proj1 改了库文件 httprequesthandler.cpp:22 的默认 501 文案，proj2 已用 HttpMap 子类接管业务。把库文件还原为 QtWebApp 原版（与 proj6 库目录对应文件一致），确认所有定制都在 HttpMap 里，升级库零冲突。btnStop 未接通、端口占用无提示一并在本练习验收里确认。",
+      "starter": "// proj1 的库文件 httprequesthandler.cpp:22 被改成玩笑文案（与原库唯一 diff）\n// proj2 已改用 HttpMap 子类，但 httpserver/ 目录里仍留着这处改动",
+      "solution": "// 1) 还原：把 proj6 QtWebApp 库的 httpserver/httprequesthandler.cpp\n//    覆盖回工程 httpserver/ 同名文件（或对原版逐行恢复第 22 行默认文案）\n// 2) 确认定制全在子类：HttpListener 传的是 new HttpMap(this)，\n//    service() 里五条路由 + 兜底都在 httpmap.cpp，库只提供扩展点\n// 3) 验收：diff 工程 httpserver/ 与原版库 httpserver/ 应无差异；\n//    重新编译后访问 /、/emp 正常，未命中路径走 HttpMap 兜底（404）\n\n// 顺带验收两处：\n// - btnStop 未接通：在 HttpServerWidget 里 connect(btnStop, clicked, 关闭 listener)\n// - 端口 8899 被占用：HttpListener 构造后查 isListening()，失败给 UI 提示",
+      "explanation": "库与业务的边界：库文件与原版零 diff 是「可升级」的标志。还原后若页面行为不变，说明定制已全部在子类里——这正是扩展点设计的验收方式。"
     }
   ]
 }
